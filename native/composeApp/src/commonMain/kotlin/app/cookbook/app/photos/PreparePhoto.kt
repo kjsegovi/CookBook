@@ -32,3 +32,25 @@ internal fun fittedDimensions(width: Int, height: Int, maximum: Int): Pair<Int, 
 }
 
 internal const val PREPARE_FAILED = "Your photo could not be prepared."
+
+/** The photo's type from its first bytes: JPEG, PNG or WebP, else null. */
+internal fun sniffImageType(bytes: ByteArray): String? = when {
+    bytes.size >= 3 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() && bytes[2] == 0xFF.toByte() -> "image/jpeg"
+    bytes.size >= 8 && bytes[0] == 0x89.toByte() && bytes.decodeToString(1, 4) == "PNG" -> "image/png"
+    bytes.size >= 12 && bytes.decodeToString(0, 4) == "RIFF" && bytes.decodeToString(8, 12) == "WEBP" -> "image/webp"
+    else -> null
+}
+
+/**
+ * A picked photo ready for [preparePhoto]: as it is when it is JPEG, PNG or WebP; otherwise (an iPhone's HEIC, a
+ * HEIF from an Android camera) converted to an upright JPEG when the phone can read it. A photo it can't read is
+ * passed on with its unknown type, and [preparePhoto] then refuses it with the website's message.
+ */
+fun preparable(bytes: ByteArray): Pair<ByteArray, String> {
+    sniffImageType(bytes)?.let { return bytes to it }
+    if (bytes.size > 30_000_000) return bytes to "image/heic"
+    return convertToJpeg(bytes)?.let { it to "image/jpeg" } ?: (bytes to "image/heic")
+}
+
+/** The photo as an upright JPEG, or null when this phone can't read it. Slow: call it off the main thread. */
+internal expect fun convertToJpeg(bytes: ByteArray): ByteArray?

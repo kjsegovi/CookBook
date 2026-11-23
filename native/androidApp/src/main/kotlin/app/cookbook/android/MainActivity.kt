@@ -16,7 +16,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val container = (application as CookbookApplication).container
-        setContent { App(container) }
+        val actions = AndroidPlatformActions(this)
+        setContent { App(container, actions) }
         if (BuildConfig.BUILD_NAME == "local") askForLocalNetwork()
     }
 

@@ -43,6 +43,8 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import app.cookbook.app.AppViewModel
 import app.cookbook.app.recipes.LibraryScreen
+import app.cookbook.app.recipes.RecipeDetailScreen
+import app.cookbook.app.recipes.RecipeEditorScreen
 import app.cookbook.app.resources.Res
 import app.cookbook.app.resources.ic_book_open
 import app.cookbook.app.resources.ic_calendar_days
@@ -149,10 +151,30 @@ fun AppNavHost(cookbook: Cookbook, app: AppViewModel, onSignIn: () -> Unit, navC
                         cookbook, route.category, route.status,
                         onOpenRecipe = { navController.navigate(Route.Recipe(it)) },
                         onOpenDraft = { navController.navigate(Route.Draft(it)) },
+                        onAddRecipe = { navController.navigate(Route.EditRecipe()) },
                     )
                 }
-                // Replaced by the recipe screens in Tasks 5 and 6.
-                composable<Route.Recipe> { Placeholder("Recipe", "The recipe screen arrives in a later task.") }
+                composable<Route.Recipe> { entry ->
+                    val id = entry.toRoute<Route.Recipe>().id
+                    RecipeDetailScreen(
+                        cookbook, id,
+                        onBack = { navController.backToLibrary(popRecipe = false) },
+                        onEdit = { navController.navigate(Route.EditRecipe(id)) },
+                        onDeleted = { navController.backToLibrary(popRecipe = true) },
+                        // A new library entry each time, so the category always applies (its filters are seeded once).
+                        onCategory = { navController.navigate(Route.Recipes(category = it)) },
+                        onOpenRecipe = { navController.navigate(Route.Recipe(it)) },
+                    )
+                }
+                composable<Route.EditRecipe> { entry ->
+                    val id = entry.toRoute<Route.EditRecipe>().id
+                    RecipeEditorScreen(
+                        cookbook, id, null,
+                        onSaved = { navController.showSavedRecipe(it) },
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+                // Replaced by the draft screen in Task 6.
                 composable<Route.Draft> { Placeholder("Review the draft", "The draft screen arrives in a later task.") }
                 composable<Route.Plan> { Placeholder("A good week starts here.", "Plan a fresh meal, cook a bigger batch, save some for later.") }
                 composable<Route.Menus> { Placeholder("Menus worth making again.", "Group recipes you make together and plan them in one step.") }
@@ -162,6 +184,25 @@ fun AppNavHost(cookbook: Cookbook, app: AppViewModel, onSignIn: () -> Unit, navC
             }
         }
     }
+}
+
+/** Back to the library: the one just below when there is one (keeping its filters), else an unfiltered one. */
+private fun NavHostController.backToLibrary(popRecipe: Boolean) {
+    if (previousBackStackEntry?.destination?.hasRoute(Route.Recipes::class) == true) {
+        popBackStack()
+        return
+    }
+    navigate(Route.Recipes()) { if (popRecipe) popUpTo<Route.Recipe> { inclusive = true } }
+}
+
+/** After a save, the recipe: the screen the editor was opened from, or the recipe in place of the editor. */
+private fun NavHostController.showSavedRecipe(id: String) {
+    val previous = previousBackStackEntry
+    if (previous?.destination?.hasRoute(Route.Recipe::class) == true && previous.toRoute<Route.Recipe>().id == id) {
+        popBackStack()
+        return
+    }
+    navigate(Route.Recipe(id)) { popUpTo<Route.EditRecipe> { inclusive = true } }
 }
 
 /** The website's `.alerts` area: rejected changes first, then the error or the sync notice. */

@@ -54,6 +54,8 @@ kotlin {
             implementation(libs.kotlinx.serialization.json)
             implementation(libs.coil.compose)
             implementation(libs.okio)
+            implementation(libs.kotlinx.datetime)
+            implementation(libs.filekit.dialogs.compose)
         }
         androidMain.dependencies {
             implementation(libs.ktor.client.okhttp)

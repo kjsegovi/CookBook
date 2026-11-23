@@ -61,3 +61,20 @@ private fun encode(bitmap: Bitmap, edge: Int, quality: Int): ByteArray {
         if (scaled !== bitmap) scaled.recycle()
     }
 }
+
+// A HEIF photo (Android 9 and later read them) becomes an upright JPEG, large enough for preparePhoto to shrink.
+internal actual fun convertToJpeg(bytes: ByteArray): ByteArray? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    var sample = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= PHOTO_EDGE * 2) sample *= 2
+    val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+    val upright = upright(decoded, bytes)
+    try {
+        val out = ByteArrayOutputStream()
+        return if (upright.compress(Bitmap.CompressFormat.JPEG, 92, out)) out.toByteArray() else null
+    } finally {
+        upright.recycle()
+    }
+}

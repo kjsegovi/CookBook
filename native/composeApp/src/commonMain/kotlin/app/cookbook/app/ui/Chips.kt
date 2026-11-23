@@ -15,13 +15,20 @@ import app.cookbook.app.theme.CookbookTheme
 
 /** A tag or filter chip; [onClick] null makes it a plain label. */
 @Composable
-fun Chip(text: String, modifier: Modifier = Modifier, selected: Boolean = false, onClick: (() -> Unit)? = null) {
+fun Chip(
+    text: String,
+    modifier: Modifier = Modifier,
+    selected: Boolean = false,
+    leading: (@Composable () -> Unit)? = null,
+    onClick: (() -> Unit)? = null,
+) {
     val colors = CookbookTheme.colors
     FilterChip(
         selected = selected,
         onClick = onClick ?: {},
         enabled = onClick != null,
         label = { Text(text, style = MaterialTheme.typography.labelLarge) },
+        leadingIcon = leading,
         modifier = modifier,
         colors = FilterChipDefaults.filterChipColors(
             containerColor = colors.surface,

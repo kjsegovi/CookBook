@@ -51,3 +51,9 @@ private fun NSData.toByteArray(): ByteArray {
     if (result.isNotEmpty()) result.usePinned { memcpy(it.addressOf(0), bytes, length) }
     return result
 }
+
+// A HEIC photo from the iPhone's library or camera becomes a JPEG; UIImage keeps its orientation.
+internal actual fun convertToJpeg(bytes: ByteArray): ByteArray? {
+    val image = UIImage.imageWithData(bytes.toNSData()) ?: return null
+    return UIImageJPEGRepresentation(image, 0.92)?.toByteArray()
+}

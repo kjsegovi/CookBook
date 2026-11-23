@@ -5,3 +5,5 @@ actual fun preparePhoto(bytes: ByteArray, mime: String): PreparedPhoto {
     requirePreparable(bytes, mime)
     throw UnsupportedOperationException(PREPARE_FAILED)
 }
+
+internal actual fun convertToJpeg(bytes: ByteArray): ByteArray? = null

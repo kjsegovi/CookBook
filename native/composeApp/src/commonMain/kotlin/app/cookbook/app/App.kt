@@ -28,6 +28,9 @@ import app.cookbook.app.auth.SignInScreen
 import app.cookbook.app.nav.AppNavHost
 import app.cookbook.app.photos.LocalPhotoLoader
 import app.cookbook.app.photos.photoImageLoader
+import app.cookbook.app.platform.LocalPlatformActions
+import app.cookbook.app.platform.NoPlatformActions
+import app.cookbook.app.platform.PlatformActions
 import app.cookbook.app.resources.Res
 import app.cookbook.app.resources.ic_book_open
 import app.cookbook.app.theme.CookbookTheme
@@ -40,16 +43,19 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.emptyFlow
 import org.jetbrains.compose.resources.painterResource
 
-/** The root of both apps: Android calls it from `setContent`, iOS through `MainViewController`. */
+/**
+ * The root of both apps: Android calls it from `setContent`, iOS through `MainViewController`. [actions] are the host's
+ * print, share, keep-awake and open-link services.
+ */
 @Composable
-fun App(container: AppContainer) {
+fun App(container: AppContainer, actions: PlatformActions = NoPlatformActions) {
     // One photo image loader for the process, so its memory cache survives a rotation.
     setSingletonImageLoaderFactory { context -> photoImageLoader(context, container.photos) }
     val loader = SingletonImageLoader.get(LocalPlatformContext.current)
     // Signing out (or switching accounts) clears the photo files; the decoded photos in memory go with them.
     // PhotoRepository keeps no photo bytes in memory, only the disk cache the cookbook clears.
     LaunchedEffect(loader) { container.cookbook.account.drop(1).collect { loader.memoryCache?.clear() } }
-    CompositionLocalProvider(LocalPhotoLoader provides loader) {
+    CompositionLocalProvider(LocalPhotoLoader provides loader, LocalPlatformActions provides actions) {
         App(container.cookbook, container.platform.onlineChanges, container.platform.foregroundEvents)
     }
 }

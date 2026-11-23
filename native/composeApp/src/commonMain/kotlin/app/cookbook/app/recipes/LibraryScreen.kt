@@ -72,6 +72,9 @@ import app.cookbook.app.theme.CardShape
 import app.cookbook.app.photos.RecipePhoto
 import app.cookbook.app.theme.CookbookTheme
 import app.cookbook.app.ui.PageHead
+import app.cookbook.app.ui.Picker
+import app.cookbook.app.ui.PrimaryButton
+import app.cookbook.app.resources.ic_plus
 import app.cookbook.app.ui.Stars
 import app.cookbook.core.Cookbook
 import app.cookbook.core.domain.Recipe
@@ -107,13 +110,14 @@ fun LibraryScreen(
     onOpenRecipe: (String) -> Unit = {},
     onOpenDraft: (String) -> Unit = {},
     onImport: (() -> Unit)? = null,
+    onAddRecipe: (() -> Unit)? = null,
 ) {
     val vm = viewModel { LibraryViewModel(cookbook, createSavedStateHandle(), category = category, status = status) }
     val filters by vm.filters.collectAsStateWithLifecycle()
     val results by vm.results.collectAsStateWithLifecycle()
     val view by cookbook.view.collectAsStateWithLifecycle()
     val state = view?.state ?: return
-    LibraryContent(state, filters, results, vm::update, vm::favorite, onOpenRecipe, onOpenDraft, onImport)
+    LibraryContent(state, filters, results, vm::update, vm::favorite, onOpenRecipe, onOpenDraft, onImport, onAddRecipe)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -127,6 +131,7 @@ private fun LibraryContent(
     onOpenRecipe: (String) -> Unit,
     onOpenDraft: (String) -> Unit,
     onImport: (() -> Unit)?,
+    onAddRecipe: (() -> Unit)?,
 ) {
     val colors = CookbookTheme.colors
     // The field keeps its own text, so typing never waits for the saved filters to come back.
@@ -151,7 +156,12 @@ private fun LibraryContent(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         fullWidth("header") {
-            PageHead("Your recipe library", "${state.recipes.size} recipes, ready for whatever sounds good.")
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                PageHead("Your recipe library", "${state.recipes.size} recipes, ready for whatever sounds good.")
+                if (onAddRecipe != null) PrimaryButton("Add recipe", onAddRecipe, Modifier.testTag("library-add")) {
+                    Icon(painterResource(Res.drawable.ic_plus), null, Modifier.size(18.dp).padding(end = 4.dp))
+                }
+            }
         }
         if (state.drafts.isNotEmpty()) fullWidth("drafts") {
             DraftsList(state.drafts.map { it.id to it.recipe.title.ifEmpty { "Untitled recipe draft" } }, onOpenDraft)
@@ -306,9 +316,6 @@ private fun PhotoSlot(recipe: Recipe) {
     RecipePhoto(recipe.image, recipe.title, Modifier.fillMaxWidth().aspectRatio(4f / 3f))
 }
 
-/** JavaScript prints 2.0 as `2` and 1.5 as `1.5`. */
-private fun number(x: Double): String = if (x == x.toLong().toDouble()) x.toLong().toString() else x.toString()
-
 @Composable
 private fun EmptyState(title: String, message: String, onImport: (() -> Unit)?) {
     val colors = CookbookTheme.colors
@@ -369,29 +376,6 @@ private fun FiltersSheet(
             }
             Button(onClick = onDismiss, colors = ButtonDefaults.buttonColors(containerColor = colors.green), modifier = Modifier.fillMaxWidth().testTag("filter-show")) {
                 Text("Show $count ${if (count == 1) "recipe" else "recipes"}")
-            }
-        }
-    }
-}
-
-/** A labelled single-choice field. */
-@Composable
-private fun Picker(label: String, value: String, options: List<Pair<String, String>>, tag: String, onSelect: (String) -> Unit) {
-    val colors = CookbookTheme.colors
-    var open by remember { mutableStateOf(false) }
-    val current = options.firstOrNull { it.first == value }?.second ?: options.first().second
-    Column {
-        Text(label, style = MaterialTheme.typography.labelLarge, color = colors.muted)
-        Box {
-            OutlinedButton(
-                onClick = { open = true }, border = BorderStroke(1.dp, colors.line), shape = CardShape,
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "$label: ${current.trim()}" }.testTag(tag),
-            ) {
-                Text(current, Modifier.weight(1f), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Icon(painterResource(Res.drawable.ic_chevron_down), null, tint = colors.muted, modifier = Modifier.size(16.dp))
-            }
-            DropdownMenu(open, onDismissRequest = { open = false }) {
-                for ((v, text) in options) DropdownMenuItem(text = { Text(text) }, onClick = { onSelect(v); open = false })
             }
         }
     }

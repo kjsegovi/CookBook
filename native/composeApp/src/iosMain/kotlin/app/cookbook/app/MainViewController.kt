@@ -1,6 +1,7 @@
 package app.cookbook.app
 
 import androidx.compose.ui.window.ComposeUIViewController
+import app.cookbook.app.platform.IosPlatformActions
 import app.cookbook.core.api.BackendConfig
 import app.cookbook.core.api.KeychainSessionStorage
 import app.cookbook.core.api.SessionStorage
@@ -59,4 +60,7 @@ class IosPlatformServices : PlatformServices {
 fun makeAppContainer(supabaseUrl: String, publishableKey: String, publicAppUrl: String, build: String): AppContainer =
     AppContainer(AppConfig(BackendConfig(supabaseUrl, publishableKey, publicAppUrl), build), IosPlatformServices())
 
-fun MainViewController(container: AppContainer): UIViewController = ComposeUIViewController { App(container) }
+fun MainViewController(container: AppContainer): UIViewController {
+    val actions = IosPlatformActions()
+    return ComposeUIViewController { App(container, actions) }
+}
