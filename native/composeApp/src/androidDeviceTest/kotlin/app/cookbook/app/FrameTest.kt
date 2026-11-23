@@ -7,6 +7,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -124,6 +126,27 @@ class FrameTest {
         // Recreating is not coming back to the app: no second refresh.
         rule.waitForIdle()
         assertEquals(reads, api.reads)
+    }
+
+    @Test fun libraryFiltersFavoritesAndEmptyResults() {
+        launch()
+        rule.onNodeWithTag("tab-recipes").performClick()
+        rule.onNodeWithText("Lemon soup").assertIsDisplayed()
+        rule.onNodeWithTag("library-count").assertTextContains("1 recipe", substring = true)
+
+        // The heart toggles the favorite and the card's label follows.
+        rule.onNodeWithContentDescription("Add Lemon soup to favorites").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasContentDescription("Remove Lemon soup from favorites")).fetchSemanticsNodes().isNotEmpty() }
+
+        // The filter sheet counts what it would show.
+        rule.onNodeWithTag("library-filters").performClick()
+        rule.onNodeWithText("Find your next meal").assertIsDisplayed()
+        rule.onNodeWithTag("filter-show").assertTextContains("Show 1 recipe")
+        rule.onNodeWithTag("filter-show").performClick()
+
+        rule.onNodeWithTag("library-search").performTextInput("nothing like this")
+        rule.waitUntil(5_000) { rule.onAllNodesWithTagCount("library-empty") > 0 }
+        rule.onNodeWithText("Nothing quite matches").assertIsDisplayed()
     }
 
     @Test fun signingInAgainKeepsTheTabAndTypedText() {

@@ -40,6 +40,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
 import app.cookbook.app.AppViewModel
 import app.cookbook.app.recipes.LibraryScreen
 import app.cookbook.app.resources.Res
@@ -142,7 +143,17 @@ fun AppNavHost(cookbook: Cookbook, app: AppViewModel, onSignIn: () -> Unit, navC
             Alerts(cookbook, app, onSignIn)
             NavHost(navController, startDestination = Route.Home, modifier = Modifier.weight(1f).fillMaxWidth()) {
                 composable<Route.Home> { Placeholder("Your kitchen, all together.", "Recipes to keep. Meals to look forward to.") }
-                composable<Route.Recipes> { LibraryScreen(cookbook) }
+                composable<Route.Recipes> { entry ->
+                    val route = entry.toRoute<Route.Recipes>()
+                    LibraryScreen(
+                        cookbook, route.category, route.status,
+                        onOpenRecipe = { navController.navigate(Route.Recipe(it)) },
+                        onOpenDraft = { navController.navigate(Route.Draft(it)) },
+                    )
+                }
+                // Replaced by the recipe screens in Tasks 5 and 6.
+                composable<Route.Recipe> { Placeholder("Recipe", "The recipe screen arrives in a later task.") }
+                composable<Route.Draft> { Placeholder("Review the draft", "The draft screen arrives in a later task.") }
                 composable<Route.Plan> { Placeholder("A good week starts here.", "Plan a fresh meal, cook a bigger batch, save some for later.") }
                 composable<Route.Menus> { Placeholder("Menus worth making again.", "Group recipes you make together and plan them in one step.") }
                 composable<Route.Pantry> { Placeholder("What’s in your kitchen", "A clear view of what you have, down to the last half bottle.") }
