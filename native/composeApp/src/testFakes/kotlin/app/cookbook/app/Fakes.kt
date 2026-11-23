@@ -1,5 +1,6 @@
 package app.cookbook.app
 
+import app.cookbook.core.OFFLINE
 import app.cookbook.core.api.BackendConfig
 import app.cookbook.core.api.CookbookApi
 import app.cookbook.core.api.INVALID_CREDENTIALS
@@ -12,12 +13,14 @@ import app.cookbook.core.store.OutboxItem
 import app.cookbook.core.store.PendingUpload
 import app.cookbook.core.store.Problem
 import app.cookbook.core.store.Snapshot
+import app.cookbook.core.sync.SyncFailure
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
-// Minimal fakes for composeApp tests; the shared module's test fakes are not visible here.
+// Minimal fakes for composeApp tests; the shared module's test fakes are not visible here. This directory is a source
+// directory of both the host tests (commonTest) and the emulator tests (androidDeviceTest).
 
 internal val TEST_CONFIG = BackendConfig("https://backend.example.test", "publishable", "https://kitchen.example.test/")
 
@@ -37,11 +40,25 @@ internal class FakeSession(signedIn: Boolean = false) : Session {
     override suspend fun sendPasswordReset(email: String, redirectTo: String) { resets += email to redirectTo }
 }
 
-/** Reads answer with [snapshot]; nothing else is used by these tests. */
+/** Reads answer with [snapshot]; commands are recorded in [commands] and accepted; nothing else is used by these tests. */
 internal class FakeApi(var snapshot: Snapshot = Snapshot("household", 1, initialState())) : CookbookApi {
-    override suspend fun read(knownRevision: Long?): ReadResult =
-        if (knownRevision == snapshot.revision) ReadResult.Unchanged(snapshot.revision, snapshot.householdId) else ReadResult.Full(snapshot)
-    override suspend fun command(type: String, payload: JsonElement, id: String, revision: Long, household: String) = error("unused")
+    /** How many times the cookbook was read. */
+    var reads = 0
+    /** Every call fails as it does with no connection. */
+    var offline = false
+    private fun checkOnline() { if (offline) throw SyncFailure(OFFLINE, 0) }
+    override suspend fun read(knownRevision: Long?): ReadResult {
+        reads++
+        checkOnline()
+        return if (knownRevision == snapshot.revision) ReadResult.Unchanged(snapshot.revision, snapshot.householdId) else ReadResult.Full(snapshot)
+    }
+    val commands = mutableListOf<Pair<String, JsonElement>>()
+    override suspend fun command(type: String, payload: JsonElement, id: String, revision: Long, household: String): ReadResult {
+        checkOnline()
+        commands += type to payload
+        snapshot = snapshot.copy(revision = snapshot.revision + 1)
+        return ReadResult.Full(snapshot)
+    }
     override suspend fun setFlag(
         type: String, recordId: String, checked: Boolean, operationId: String, revision: Long, expectedUpdatedAt: String?,
     ) = error("unused")

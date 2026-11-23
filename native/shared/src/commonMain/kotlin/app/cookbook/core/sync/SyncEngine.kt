@@ -305,10 +305,13 @@ class SyncEngine(
         persistProblems(); publishStatus()
     }
 
-    /** Keep mine: resend a rejected change against the latest version. Returns the new change's id. */
-    fun retry(problemId: String, payload: JsonElement): String? {
+    /**
+     * Keep mine: resend a rejected change against the latest version, as the same kind of change unless [type] says
+     * otherwise (a recipe copy is a new `recipe.save`). Returns the new change's id.
+     */
+    fun retry(problemId: String, payload: JsonElement, type: String? = null): String? {
         val problem = problemList.firstOrNull { it.item.id == problemId } ?: return null
-        val next = enqueue(problem.item.type, payload)
+        val next = enqueue(type ?: problem.item.type, payload)
         dismiss(problemId)
         return next
     }

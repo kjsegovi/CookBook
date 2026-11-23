@@ -47,7 +47,8 @@ private const val SIGN_IN = "Please sign in to open your cookbook."
 private const val NOT_OPEN = "Open your cookbook first."
 private const val UNREADABLE = "The cookbook response could not be read. Please try again."
 // Copied from the website (src/app.tsx).
-private const val OFFLINE = "You’re offline."
+/** The [lastError] shown when a read fails because the device is offline. */
+const val OFFLINE = "You’re offline."
 // Copied from the website (src/components/kitchen.tsx, importUrl).
 private const val OFFLINE_IMPORT =
     "Saved while offline. When you’re back online, use Import a link with this address to bring in the recipe."
@@ -329,12 +330,13 @@ class Cookbook(
     }
 
     /**
-     * Keep mine: resends a rejected change with [payload] against the latest version. Returns the new change's id, or
+     * Keep mine: resends a rejected change with [payload] against the latest version, as the same kind of change
+     * unless [type] says otherwise (a recipe copy is a new `recipe.save`). Returns the new change's id, or
      * the failure (a [DomainError] when the change is invalid).
      */
-    suspend fun retry(problemId: String, payload: JsonElement): Result<String?> = withContext(dispatcher) {
+    suspend fun retry(problemId: String, payload: JsonElement, type: String? = null): Result<String?> = withContext(dispatcher) {
         try {
-            Result.success(engine?.retry(problemId, payload)).also { sync() }
+            Result.success(engine?.retry(problemId, payload, type)).also { sync() }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

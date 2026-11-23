@@ -29,7 +29,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -47,6 +46,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.cookbook.app.resources.Res
 import app.cookbook.app.resources.ic_arrow_right
 import app.cookbook.app.resources.ic_book_open
@@ -62,10 +62,10 @@ private enum class Mode { SignIn, Forgot }
 
 /** The website's `Login` (src/app.tsx): sign in, or ask for a password reset link. */
 @Composable
-fun SignInScreen(viewModel: AuthViewModel, error: String?) {
+fun SignInScreen(viewModel: AuthViewModel, error: String?, onCancel: (() -> Unit)? = null) {
     val colors = CookbookTheme.colors
-    val busy by viewModel.busy.collectAsState()
-    val notice by viewModel.notice.collectAsState()
+    val busy by viewModel.busy.collectAsStateWithLifecycle()
+    val notice by viewModel.notice.collectAsStateWithLifecycle()
     var mode by rememberSaveable { mutableStateOf(Mode.SignIn) }
     var email by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
@@ -216,6 +216,12 @@ fun SignInScreen(viewModel: AuthViewModel, error: String?) {
             } else {
                 TextButton(onClick = { changeMode(Mode.SignIn) }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
                     Text("Back to sign in", color = colors.green)
+                }
+            }
+            // Signing in again from the sync banner: the cookbook is still open behind this screen.
+            if (onCancel != null) {
+                TextButton(onClick = onCancel, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                    Text("Back to my cookbook", color = colors.green)
                 }
             }
             Spacer(Modifier.height(12.dp))

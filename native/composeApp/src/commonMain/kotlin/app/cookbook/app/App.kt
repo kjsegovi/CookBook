@@ -2,6 +2,7 @@ package app.cookbook.app
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
@@ -11,7 +12,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -22,41 +22,48 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.cookbook.app.auth.AuthState
 import app.cookbook.app.auth.AuthViewModel
 import app.cookbook.app.auth.SignInScreen
-import app.cookbook.app.recipes.LibraryScreen
+import app.cookbook.app.nav.AppNavHost
 import app.cookbook.app.resources.Res
 import app.cookbook.app.resources.ic_book_open
 import app.cookbook.app.theme.CookbookTheme
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
+import app.cookbook.core.Cookbook
+import kotlinx.coroutines.flow.Flow
 import org.jetbrains.compose.resources.painterResource
 
 /** The root of both apps: Android calls it from `setContent`, iOS through `MainViewController`. */
 @Composable
-fun App(container: AppContainer) {
-    val cookbook = container.cookbook
-    val scope = rememberCoroutineScope()
+fun App(container: AppContainer) = App(container.cookbook, container.platform.onlineChanges)
 
+/** [App] on a given cookbook, so tests can run it on fakes. */
+@Composable
+internal fun App(cookbook: Cookbook, onlineChanges: Flow<Boolean>) {
     // Connection changes send waiting changes and update the offline state.
     LaunchedEffect(cookbook) {
-        container.platform.onlineChanges.collect { cookbook.connectivityChanged() }
+        onlineChanges.collect { cookbook.connectivityChanged() }
     }
 
     CookbookTheme {
         val auth = viewModel { AuthViewModel(cookbook) }
         val state by auth.state.collectAsStateWithLifecycle()
 
-        // Back in the foreground: get the latest cookbook. The first start is AuthViewModel's open().
-        LifecycleEventEffect(Lifecycle.Event.ON_START) {
-            if (auth.state.value == AuthState.Ready) scope.launch {
-                // A failed refresh is shown through status and lastError; the saved copy stays open.
-                try { cookbook.refresh() } catch (e: CancellationException) { throw e } catch (e: Exception) { }
-            }
-        }
+        val app = viewModel { AppViewModel(cookbook) }
 
-        when (val s = state) {
-            AuthState.Loading -> OpeningScreen()
-            is AuthState.SignedOut -> SignInScreen(auth, s.error)
-            AuthState.Ready -> LibraryScreen(cookbook)
+        // Back in the foreground: get the latest cookbook. The view-model skips the first start (AuthViewModel's
+        // open()) and an activity recreation.
+        LifecycleEventEffect(Lifecycle.Event.ON_STOP) { app.onBackground() }
+        LifecycleEventEffect(Lifecycle.Event.ON_START) { app.onForeground() }
+
+        // Signing in again over an open cookbook keeps the cookbook (and its tab) underneath.
+        val open = cookbook.view.value != null
+        Box(Modifier.fillMaxSize()) {
+            when (val s = state) {
+                AuthState.Loading -> OpeningScreen()
+                AuthState.Ready -> AppNavHost(cookbook, app, onSignIn = auth::requestSignIn)
+                is AuthState.SignedOut -> {
+                    if (open) AppNavHost(cookbook, app, onSignIn = auth::requestSignIn)
+                    SignInScreen(auth, s.error, onCancel = if (open) auth::cancelSignIn else null)
+                }
+            }
         }
     }
 }

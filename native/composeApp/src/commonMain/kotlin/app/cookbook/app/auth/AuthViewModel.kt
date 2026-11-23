@@ -68,6 +68,16 @@ class AuthViewModel(private val cookbook: Cookbook) : ViewModel() {
         _notice.value = RESET_SENT
     }
 
+    /** The cookbook is open but its sign-in is gone: show the sign-in screen without closing the cookbook. */
+    fun requestSignIn() {
+        if (_state.value == AuthState.Ready) _state.value = AuthState.SignedOut(null)
+    }
+
+    /** Back from [requestSignIn] to the open cookbook. */
+    fun cancelSignIn() {
+        if (cookbook.view.value != null && _state.value is AuthState.SignedOut) _state.value = AuthState.Ready
+    }
+
     /** Clears the error and notice, as the website does when switching between sign-in and reset. */
     fun clearMessages() {
         _notice.value = null

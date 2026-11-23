@@ -11,8 +11,7 @@ final class SignInUITests: XCTestCase {
         let email = app.textViews["Email address"]
         if !email.waitForExistence(timeout: 20) {
             // Already signed in from an earlier run.
-            XCTAssertTrue(app.staticTexts["54 recipes"].waitForExistence(timeout: 20))
-            save(name: "task-1-ios-recipes")
+            showRecipes(in: app)
             return
         }
         email.tap()
@@ -23,9 +22,18 @@ final class SignInUITests: XCTestCase {
         // Return is the keyboard's Go key, which signs in (the button sits under the keyboard).
         app.typeText("local-qa-password\n")
 
-        XCTAssertTrue(app.staticTexts["54 recipes"].waitForExistence(timeout: 30), "the 54 synthetic recipes are listed")
+        showRecipes(in: app)
+    }
+
+    /// The signed-in frame opens on Home; the Recipes tab lists the 54 synthetic recipes.
+    private func showRecipes(in app: XCUIApplication) {
+        XCTAssertTrue(app.staticTexts["Your kitchen, all together."].waitForExistence(timeout: 30), "the frame opens on Home")
+        let tab = app.staticTexts["Recipes"]
+        XCTAssertTrue(tab.waitForExistence(timeout: 10), "the bottom tab bar is there")
+        tab.tap()
+        XCTAssertTrue(app.staticTexts["54 recipes, ready for whatever sounds good."].waitForExistence(timeout: 10), "the 54 synthetic recipes are counted")
         XCTAssertTrue(app.staticTexts["[Sample] Lemon rice bowl"].exists)
-        save(name: "task-1-ios-recipes")
+        save(name: "task-2-ios")
     }
 
     private func save(name: String) {

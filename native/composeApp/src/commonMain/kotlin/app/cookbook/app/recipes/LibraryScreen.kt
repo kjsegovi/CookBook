@@ -8,20 +8,23 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.testTag
+import app.cookbook.app.ui.PageHead
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -34,28 +37,29 @@ import app.cookbook.app.theme.CookbookTheme
 import app.cookbook.core.Cookbook
 import org.jetbrains.compose.resources.painterResource
 
-/** A read-only list of recipe titles (Task 1); Task 3 replaces it with the full library. */
+/** A read-only list of recipe titles with a title search (Task 1 and 2); Task 3 replaces it with the full library. */
 @Composable
 fun LibraryScreen(cookbook: Cookbook) {
     val colors = CookbookTheme.colors
     val view by cookbook.view.collectAsStateWithLifecycle()
-    val recipes = view?.state?.recipes.orEmpty()
-    val insets = WindowInsets.safeDrawing.asPaddingValues()
+    // Survives rotation, process death and switching tabs.
+    var query by rememberSaveable { mutableStateOf("") }
+    val all = view?.state?.recipes.orEmpty()
+    val recipes = if (query.isBlank()) all else all.filter { it.title.contains(query.trim(), ignoreCase = true) }
     LazyColumn(
         Modifier.fillMaxSize().background(colors.paper),
-        contentPadding = PaddingValues(
-            start = 16.dp, end = 16.dp,
-            top = insets.calculateTopPadding() + 20.dp, bottom = insets.calculateBottomPadding() + 20.dp,
-        ),
+        contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item(key = "header") {
-            Column(Modifier.padding(bottom = 8.dp)) {
-                Text("Recipes", style = MaterialTheme.typography.headlineLarge, color = colors.ink)
-                Text(
-                    if (recipes.size == 1) "1 recipe" else "${recipes.size} recipes",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.muted,
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                PageHead("Your recipe library", "${all.size} recipes, ready for whatever sounds good.")
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = { Text("Search recipes") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("library-search"),
                 )
             }
         }
