@@ -15,15 +15,17 @@ import app.cookbook.core.domain.Recipe
 import app.cookbook.core.domain.State
 import app.cookbook.core.domain.blankRecipe
 import app.cookbook.core.domain.parseIngredient
+import app.cookbook.core.domain.withoutExtras
 import app.cookbook.core.json.CookbookJson
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -40,6 +42,9 @@ private const val PHOTO_LINK = "Enter a photo link starting with https://"
 private const val UPLOAD_FAILED = "Photo upload failed."
 private const val SAVE_FAILED = "Could not save. Try again."
 private const val MAX_PHOTOS = 12
+
+/** The same recipe apart from its version stamp. */
+private fun sameExceptVersion(a: Recipe, b: Recipe): Boolean = a.withoutExtras().copy(updatedAt = "") == b.withoutExtras().copy(updatedAt = "")
 
 /** A recipe's photos, primary first: `r.images?.length ? r.images : r.image ? [r.image] : []`. */
 fun Recipe.photoList(): List<String> = images.ifEmpty { if (image.isNotEmpty()) listOf(image) else emptyList() }
@@ -97,10 +102,51 @@ class EditorViewModel(
     /** The draft being reviewed, as now stored. */
     val draft: StateFlow<ImportDraft?> = state.map(::draftOf).stateIn(viewModelScope, SharingStarted.Eagerly, draftOf(opened))
 
+    private val _saving = MutableStateFlow(false)
+    /** A save is on its way; the save buttons are off ("Saving…") until it is done. */
+    val saving: StateFlow<Boolean> = _saving.asStateFlow()
+
+    /** The stored version as last seen. */
+    private var latest: Recipe? = stored(opened)
+
+    /**
+     * The stored version the form is based on. A stored version that differs from it only in `updatedAt` is not
+     * someone else's edit: it is this device's own save coming back from the server, which stamps its own time.
+     */
+    private var base: Recipe? = latest?.takeIf { it.updatedAt == _recipe.value.updatedAt }
+
+    /** Set by an own save: the next stored version is adopted once while nothing new is typed (the website's `ownDraftSave`). */
+    private var adoptNext = false
+
+    private val _newer = MutableStateFlow(latest?.let { it.updatedAt != _recipe.value.updatedAt } ?: false)
     /** The stored recipe or draft has a different version from the one this form started from. */
-    val newerVersionAvailable: StateFlow<Boolean> = combine(state, _recipe) { s, r ->
-        stored(s)?.let { it.updatedAt != r.updatedAt } ?: false
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, stored(opened)?.let { it.updatedAt != _recipe.value.updatedAt } ?: false)
+    val newerVersionAvailable: StateFlow<Boolean> = _newer.asStateFlow()
+
+    init {
+        viewModelScope.launch { state.collect { s -> follow(stored(s)) } }
+    }
+
+    /**
+     * A new stored version: this device's own save confirmed (same content) is taken silently, as is the version after
+     * an own save when nothing was typed since; anything else waits for "Load latest version".
+     */
+    private fun follow(stored: Recipe?) {
+        latest = stored
+        val r = _recipe.value
+        if (stored == null || stored.updatedAt == r.updatedAt) {
+            if (stored != null) base = stored
+        } else if (base?.let { sameExceptVersion(it, stored) } == true || (adoptNext && !_dirty.value)) {
+            adoptNext = false
+            base = stored
+            // Typed changes are kept; they are now based on the confirmed version.
+            if (_dirty.value) set(r.copy(updatedAt = stored.updatedAt)) else set(stored, dirty = false)
+        }
+        refreshNewer()
+    }
+
+    private fun refreshNewer() {
+        _newer.value = latest?.let { it.updatedAt != _recipe.value.updatedAt } ?: false
+    }
 
     /** Editing a recipe already in the library (not a new one or a draft of a new one). */
     val existing: Boolean get() = current()?.recipes?.any { it.id == _recipe.value.id } == true
@@ -119,20 +165,46 @@ class EditorViewModel(
 
     private fun set(recipe: Recipe, dirty: Boolean = true) {
         _recipe.value = recipe
-        handle[RECIPE] = CookbookJson.encodeToString(Recipe.serializer(), recipe)
-        setDirty(dirty)
+        _dirty.value = dirty
+        refreshNewer()
+        persist()
     }
 
     private fun setDirty(dirty: Boolean) {
         _dirty.value = dirty
-        handle[DIRTY] = dirty
+        persist()
+    }
+
+    private var persisting: Job? = null
+
+    /**
+     * Keeps the form in [handle] for process death: a moment after typing pauses, encoded on [compute]. A form larger
+     * than [MAX_SAVED_CHARS] is not kept (the saved state has a size limit); after process death it reopens from
+     * the stored recipe, losing only its unsaved changes.
+     */
+    private fun persist() {
+        persisting?.cancel()
+        persisting = viewModelScope.launch {
+            delay(PERSIST_DELAY_MS)
+            val recipe = _recipe.value
+            val source = _sourceText.value
+            val json = withContext(compute) { CookbookJson.encodeToString(Recipe.serializer(), recipe) }
+            if (json.length + source.length > MAX_SAVED_CHARS) {
+                handle.remove<String>(RECIPE)
+                handle.remove<String>(SOURCE)
+                handle.remove<Boolean>(DIRTY)
+            } else {
+                handle[RECIPE] = json
+                handle[SOURCE] = source
+                handle[DIRTY] = _dirty.value
+            }
+        }
     }
 
     fun update(change: (Recipe) -> Recipe) = set(change(_recipe.value))
 
     fun setSourceText(text: String) {
         _sourceText.value = text
-        handle[SOURCE] = text
         setDirty(true)
     }
 
@@ -226,15 +298,20 @@ class EditorViewModel(
     /** "Load latest version": the stored recipe (and draft text) replace the form. */
     fun loadLatest() {
         val s = current()
-        val latest = stored(s) ?: return
-        set(latest, dirty = false)
+        val stored = stored(s) ?: return
+        base = stored
+        latest = stored
         _sourceText.value = draftOf(s)?.text ?: ""
-        handle[SOURCE] = _sourceText.value
+        set(stored, dirty = false)
     }
 
     /** "Save recipe": `recipe.save` with the whole recipe, guarded by the version opened when it is already saved. */
     fun save() {
+        // One save at a time; after a save the screen moves on, and a second one would carry an old version.
+        if (_saving.value || _saved.value != null) return
+        _saving.value = true
         viewModelScope.launch {
+          try {
             val r = _recipe.value
             val exists = existing
             val payload = withContext(compute) {
@@ -243,17 +320,24 @@ class EditorViewModel(
             }
             cookbook.save("recipe.save", payload)
                 .onSuccess {
-                    // Now the saved version: no "newer version" while the screen moves on.
-                    stored(current())?.let { set(it, dirty = false) } ?: setDirty(false)
+                    // Now the saved version: no "newer version" while the screen moves on, nor when the server confirms it.
+                    stored(current())?.let { base = it; latest = it; set(it, dirty = false) } ?: setDirty(false)
+                    adoptNext = true
                     _saved.value = r.id
                 }
                 .onFailure(::failed)
+          } finally {
+            _saving.value = false
+          }
         }
     }
 
     /** "Keep as draft" / "Save draft & source text": `draft.save`, as the website sends it. */
     fun saveDraft() {
+        if (_saving.value) return
+        _saving.value = true
         viewModelScope.launch {
+          try {
             val r = _recipe.value
             val draft = draftOf(current())
             val payload = withContext(compute) {
@@ -266,8 +350,15 @@ class EditorViewModel(
                 }
             }
             cookbook.save("draft.save", payload)
-                .onSuccess { loadLatest() }
+                .onSuccess {
+                    // The form follows its own saved draft, and the server's confirmation of it after.
+                    loadLatest()
+                    adoptNext = true
+                }
                 .onFailure(::failed)
+          } finally {
+            _saving.value = false
+          }
         }
     }
 
@@ -277,6 +368,10 @@ class EditorViewModel(
     }
 
     private companion object {
+        /** How long typing must pause before the form is kept for process death. */
+        const val PERSIST_DELAY_MS = 300L
+        /** The largest form kept in the saved state (in characters, about twice as many bytes). */
+        const val MAX_SAVED_CHARS = 100_000
         const val RECIPE = "editor.recipe"
         const val SOURCE = "editor.source"
         const val DIRTY = "editor.dirty"

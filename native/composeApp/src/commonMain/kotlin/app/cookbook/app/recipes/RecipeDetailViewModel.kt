@@ -38,6 +38,10 @@ class RecipeDetailViewModel(private val cookbook: Cookbook, val recipeId: String
     /** Why the last change was refused (its DomainError message), until dismissed or the next change. */
     val error: StateFlow<String?> = _error.asStateFlow()
 
+    private val _saving = MutableStateFlow(false)
+    /** A form's change is on its way; its button is off ("Saving…") until it is done. */
+    val saving: StateFlow<Boolean> = _saving.asStateFlow()
+
     private val _dialog = MutableStateFlow<RecipeDialog?>(null)
     val dialog: StateFlow<RecipeDialog?> = _dialog.asStateFlow()
 
@@ -72,17 +76,26 @@ class RecipeDetailViewModel(private val cookbook: Cookbook, val recipeId: String
     fun delete(onDeleted: () -> Unit) = commit("recipe.delete", buildJsonObject { put("id", recipeId) }, onDeleted)
 
     /** Saves an open form's change ([type] `cook` or `plan.save`) and closes the form; a refusal shows on the form. */
-    fun submit(type: String, payload: JsonElement) = commit(type, payload) { closeDialog() }
+    fun submit(type: String, payload: JsonElement) {
+        // One at a time, and never after the form has closed: a second tap would plan the meal or cook the batch twice.
+        if (_saving.value || _dialog.value == null) return
+        _saving.value = true
+        commit(type, payload, onDone = { _saving.value = false }) { closeDialog() }
+    }
 
-    private fun commit(type: String, payload: JsonElement, onSaved: () -> Unit = {}) {
+    private fun commit(type: String, payload: JsonElement, onDone: () -> Unit = {}, onSaved: () -> Unit = {}) {
         viewModelScope.launch {
-            _error.value = null
-            cookbook.save(type, payload)
-                .onSuccess { onSaved() }
-                .onFailure { e ->
-                    if (e is CancellationException) throw e
-                    _error.value = e.message?.takeIf { it.isNotBlank() } ?: COULD_NOT_SAVE
-                }
+            try {
+                _error.value = null
+                cookbook.save(type, payload)
+                    .onSuccess { onSaved() }
+                    .onFailure { e ->
+                        if (e is CancellationException) throw e
+                        _error.value = e.message?.takeIf { it.isNotBlank() } ?: COULD_NOT_SAVE
+                    }
+            } finally {
+                onDone()
+            }
         }
     }
 }

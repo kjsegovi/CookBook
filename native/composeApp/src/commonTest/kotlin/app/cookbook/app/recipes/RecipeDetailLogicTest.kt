@@ -14,6 +14,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class RecipeDetailLogicTest {
     private fun line(amount: Double?, unit: String = "cups") = IngredientLine("i", "flour", amount, unit, "", "", "a cup of flour")
@@ -94,5 +95,17 @@ class RecipeDetailLogicTest {
             CookbookJson.encodeToJsonElement(PlanEntry.serializer(), entry),
             CookbookJson.parseToJsonElement(payload["__expected"]!!.jsonPrimitive.content),
         )
+    }
+    @Test fun thePrintedPageEscapesTheRecipe() {
+        val recipe = blankRecipe("r1", "2026-01-01T00:00:00.000Z").copy(
+            title = "<script>alert(\"x\")</script> & co", steps = listOf("Mix <b>well</b> & \"serve\""),
+            ingredients = listOf(IngredientLine("i1", "salt & <pepper>", 1.0, "", "", "", "")),
+        )
+        val html = recipePrintHtml(recipe, initialState(), 2.0)
+        assertFalse("<script>" in html)
+        assertFalse("<b>well" in html)
+        assertTrue("&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; co" in html)
+        assertTrue("Mix &lt;b&gt;well&lt;/b&gt; &amp; &quot;serve&quot;" in html)
+        assertTrue("salt &amp; &lt;pepper&gt;" in html)
     }
 }

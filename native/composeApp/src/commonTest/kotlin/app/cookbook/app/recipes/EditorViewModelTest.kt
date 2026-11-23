@@ -14,6 +14,7 @@ import app.cookbook.core.domain.initialState
 import app.cookbook.core.store.Snapshot
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -46,8 +47,8 @@ class EditorViewModelTest {
         val store = MemoryStore().also { it.setLastAccount("user"); it.writeSnapshot("user", api.snapshot) }
         val dispatcher = scope.coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
         val cookbook = Cookbook(TEST_CONFIG, FakeSession(signedIn = true), store, api, scope.backgroundScope, { online }, dispatcher = dispatcher)
-        fun vm(recipeId: String? = null, draftId: String? = null, handle: SavedStateHandle = SavedStateHandle()) =
-            EditorViewModel(cookbook, recipeId, draftId, handle, compute = dispatcher)
+        fun vm(recipeId: String? = null, draftId: String? = null, handle: SavedStateHandle = SavedStateHandle(), compute: CoroutineDispatcher = dispatcher) =
+            EditorViewModel(cookbook, recipeId, draftId, handle, compute = compute)
         /** The last queued change of [type]. */
         fun queued(type: String) = store.outbox("user").last { it.type == type }.payload as JsonObject
     }
@@ -181,6 +182,101 @@ class EditorViewModelTest {
         val w = world()
         val handle = SavedStateHandle()
         w.vm(recipeId = "r1", handle = handle).update { it.copy(title = "Half typed") }
+        advanceUntilIdle()
         assertEquals("Half typed", w.vm(recipeId = "r1", handle = handle).recipe.value.title)
     }
+
+    /** Counts what runs on the dispatcher it wraps. */
+    private class Recording(private val inner: CoroutineDispatcher) : CoroutineDispatcher() {
+        var dispatched = 0
+        override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) { dispatched++; inner.dispatch(context, block) }
+    }
+
+    @Test fun typingIsKeptAfterAPauseAndEncodedOffTheMainThread() = runTest {
+        val w = world()
+        val handle = SavedStateHandle()
+        val compute = Recording(w.dispatcher)
+        val vm = w.vm(recipeId = "r1", handle = handle, compute = compute)
+        vm.update { it.copy(title = "L") }
+        vm.update { it.copy(title = "Le") }
+        // Nothing is encoded while typing, on the main thread or anywhere.
+        assertNull(handle.get<String>("editor.recipe"))
+        assertEquals(0, compute.dispatched)
+        advanceUntilIdle()
+        assertTrue(handle.get<String>("editor.recipe")!!.contains("\"title\":\"Le\""))
+        assertEquals(1, compute.dispatched, "one encoding, on the compute dispatcher, after the pause")
+    }
+
+    @Test fun anOversizedFormIsNotKeptInTheSavedState() = runTest {
+        val w = world()
+        val handle = SavedStateHandle()
+        val vm = w.vm(recipeId = "r1", handle = handle)
+        vm.update { it.copy(title = "Small") }
+        advanceUntilIdle()
+        assertTrue(handle.contains("editor.recipe"))
+        vm.update { it.copy(notes = "x".repeat(120_000)) }
+        advanceUntilIdle()
+        assertFalse(handle.contains("editor.recipe"), "too large for the saved state: dropped rather than an old copy kept")
+        // After process death it reopens from the stored recipe.
+        assertEquals("Lemon soup", w.vm(recipeId = "r1", handle = handle).recipe.value.title)
+    }
+
+    @Test fun theServerConfirmingAnOwnDraftSaveShowsNoNewerVersion() = runTest {
+        val w = world()
+        w.online = true
+        // The server stamps its own time on what it saves.
+        w.api.serverClock = "2030-05-05T00:00:00.000Z"
+        val vm = w.vm(draftId = "d1")
+        vm.update { it.copy(title = "Imported soup") }
+        vm.saveDraft()
+        advanceUntilIdle()
+        assertTrue(w.api.commands.any { it.first == "draft.save" }, "the save reached the server")
+        val stored = w.cookbook.view.value!!.state.drafts.single { it.id == "d1" }.recipe
+        assertEquals("2030-05-05T00:00:00.000Z", stored.updatedAt, "the confirmed copy carries the server's stamp")
+        assertFalse(vm.newerVersionAvailable.value)
+        assertEquals(stored.updatedAt, vm.recipe.value.updatedAt)
+        assertEquals("Imported soup", vm.recipe.value.title)
+        // Saving again is checked against the confirmed version, so the server accepts it.
+        vm.update { it.copy(title = "Imported soup, again") }
+        vm.saveDraft()
+        advanceUntilIdle()
+        assertEquals(JsonPrimitive("2030-05-05T00:00:00.000Z"), (w.api.commands.last().second as JsonObject)["expectedUpdatedAt"])
+        assertEquals(emptyList(), w.cookbook.status.value.problems)
+    }
+
+    @Test fun aRecipeSavedOfflineAndReopenedTakesItsConfirmationSilently() = runTest {
+        val w = world()
+        w.api.serverClock = "2030-05-05T00:00:00.000Z"
+        val first = w.vm(recipeId = "r1")
+        first.update { it.copy(title = "Better lemon soup") }
+        first.save()
+        advanceUntilIdle()
+        // Opened again before the change has been sent; then the connection returns and the server confirms it.
+        val again = w.vm(recipeId = "r1")
+        again.update { it.copy(notes = "typed meanwhile") }
+        w.online = true
+        w.cookbook.connectivityChanged()
+        advanceUntilIdle()
+        assertTrue(w.api.commands.any { it.first == "recipe.save" })
+        assertFalse(again.newerVersionAvailable.value)
+        assertEquals("2030-05-05T00:00:00.000Z", again.recipe.value.updatedAt)
+        assertEquals("typed meanwhile", again.recipe.value.notes, "typed text is kept")
+    }
+
+    @Test fun aSecondSaveWhileTheFirstIsOnItsWayIsIgnored() = runTest {
+        val w = world()
+        val vm = w.vm(recipeId = "r1")
+        vm.update { it.copy(title = "Better lemon soup") }
+        vm.save()
+        assertTrue(vm.saving.value)
+        vm.save()
+        advanceUntilIdle()
+        assertFalse(vm.saving.value)
+        assertEquals(1, w.store.outbox("user").count { it.type == "recipe.save" })
+        // And none after the screen has moved on with the saved recipe.
+        vm.save()
+        advanceUntilIdle()
+        assertEquals(1, w.store.outbox("user").count { it.type == "recipe.save" })
+    }
+
 }

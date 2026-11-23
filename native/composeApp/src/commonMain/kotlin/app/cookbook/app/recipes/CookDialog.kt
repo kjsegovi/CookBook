@@ -58,10 +58,18 @@ import kotlin.math.roundToLong
  * "Cook & save some for later" (the website's `CookForm`): servings cooked and eaten, where the rest is kept, and the
  * pantry deductions to review. [state] is the cookbook as it was when the form opened, so the review is checked
  * against what it showed. [onSubmit] receives the `cook` payload; the caller saves it and closes the form, or shows
- * the refusal as [error]. [entry] is the planned meal being cooked, if any.
+ * the refusal as [error]; while it is [saving] the button is off. [entry] is the planned meal being cooked, if any.
  */
 @Composable
-fun CookDialog(recipe: Recipe, entry: PlanEntry?, state: State, error: String?, onSubmit: (JsonObject) -> Unit, onDismiss: () -> Unit) {
+fun CookDialog(
+    recipe: Recipe,
+    entry: PlanEntry?,
+    state: State,
+    error: String?,
+    onSubmit: (JsonObject) -> Unit,
+    onDismiss: () -> Unit,
+    saving: Boolean = false,
+) {
     val colors = CookbookTheme.colors
     var cooked by rememberSaveable { mutableDoubleStateOf(entry?.cookServings ?: recipe.servings) }
     var eaten by rememberSaveable { mutableDoubleStateOf(entry?.eatServings ?: state.settings.servings) }
@@ -132,10 +140,10 @@ fun CookDialog(recipe: Recipe, entry: PlanEntry?, state: State, error: String?, 
         }
         LabeledCheckbox("I reviewed these pantry deductions and remaining portions.", reviewed, { reviewed = it }, Modifier.testTag("cook-reviewed"))
         PrimaryButton(
-            "Confirm cooked meal",
+            if (saving) "Saving…" else "Confirm cooked meal",
             onClick = { onSubmit(cookPayload(recipe, entry, cooked, eaten, usage, location)) },
             // The website's form requires the review to be ticked.
-            enabled = reviewed && proposal != null,
+            enabled = reviewed && proposal != null && !saving,
             modifier = Modifier.fillMaxWidth().testTag("cook-confirm"),
         ) { Icon(painterResource(Res.drawable.ic_check), null, Modifier.size(17.dp).padding(end = 4.dp)) }
     }

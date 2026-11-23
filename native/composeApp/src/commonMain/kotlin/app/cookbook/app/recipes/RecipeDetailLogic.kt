@@ -74,7 +74,8 @@ fun usageRows(state: State, recipe: Recipe, cooked: Double): Pair<List<Requireme
             val required = left?.let { convert(it, n.unit, p.unit) }
             val actual = if (required == null || p.amount == null) null else minOf(required, p.amount!!)
             rows += UsageRow(p.id, actual, p.unit, p.name, CookbookJson.encodeToString(PantryItem.serializer(), p))
-            if (left != null && actual != null) left = maxOf(0.0, left - convert(actual, p.unit, n.unit)!!)
+            // `required` came from converting the other way, so this converts too; if not, the need is left as it is.
+            if (left != null && actual != null) convert(actual, p.unit, n.unit)?.let { left = maxOf(0.0, left!! - it) }
         }
     }
     return needs to rows

@@ -92,10 +92,18 @@ fun planPayload(
 
 /**
  * "Plan a meal" (the website's `PlanForm`): cook a recipe, or eat leftovers from a batch. [onSubmit] receives the
- * `plan.save` payload; the caller saves it and closes the form, or shows the refusal as [error].
+ * `plan.save` payload; the caller saves it and closes the form, or shows the refusal as [error]; while it is [saving]
+ * the button is off.
  */
 @Composable
-fun PlanEntryDialog(initial: PlanInitial, state: State, error: String?, onSubmit: (JsonObject) -> Unit, onDismiss: () -> Unit) {
+fun PlanEntryDialog(
+    initial: PlanInitial,
+    state: State,
+    error: String?,
+    onSubmit: (JsonObject) -> Unit,
+    onDismiss: () -> Unit,
+    saving: Boolean = false,
+) {
     var kind by rememberSaveable { mutableStateOf(initial.kind ?: "cook") }
     var recipeId by rememberSaveable { mutableStateOf(initial.recipeId ?: state.recipes.firstOrNull()?.id ?: "") }
     var cooked by rememberSaveable { mutableDoubleStateOf(initial.cookServings ?: state.settings.servings) }
@@ -130,9 +138,9 @@ fun PlanEntryDialog(initial: PlanInitial, state: State, error: String?, onSubmit
         // The website's form requires a recipe, or a batch, before it can be sent.
         val ready = if (kind == "cook") recipeId.isNotEmpty() else batchId.isNotEmpty()
         PrimaryButton(
-            "Save meal",
+            if (saving) "Saving…" else "Save meal",
             onClick = { onSubmit(planPayload(initial, kind, recipeId, date, slot, if (kind == "cook") "" else batchId, cooked, eaten, note)) },
-            enabled = ready && date.isNotEmpty(),
+            enabled = ready && date.isNotEmpty() && !saving,
             modifier = Modifier.fillMaxWidth().testTag("plan-save"),
         )
     }

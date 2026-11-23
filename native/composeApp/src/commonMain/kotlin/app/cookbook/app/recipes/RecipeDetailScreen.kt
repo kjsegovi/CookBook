@@ -116,6 +116,7 @@ fun RecipeDetailScreen(
     val recipe by vm.recipe.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
     val dialog by vm.dialog.collectAsStateWithLifecycle()
+    val saving by vm.saving.collectAsStateWithLifecycle()
     val s = state ?: return
     val r = recipe ?: return MissingRecipe(onBack)
 
@@ -123,8 +124,8 @@ fun RecipeDetailScreen(
 
     val frozen = vm.dialogState
     when (dialog) {
-        RecipeDialog.Cook -> if (frozen != null) CookDialog(r, null, frozen, error, onSubmit = { vm.submit("cook", it) }, onDismiss = vm::closeDialog)
-        RecipeDialog.Plan -> if (frozen != null) PlanEntryDialog(PlanInitial(recipeId = r.id), frozen, error, onSubmit = { vm.submit("plan.save", it) }, onDismiss = vm::closeDialog)
+        RecipeDialog.Cook -> if (frozen != null) CookDialog(r, null, frozen, error, onSubmit = { vm.submit("cook", it) }, onDismiss = vm::closeDialog, saving = saving)
+        RecipeDialog.Plan -> if (frozen != null) PlanEntryDialog(PlanInitial(recipeId = r.id), frozen, error, onSubmit = { vm.submit("plan.save", it) }, onDismiss = vm::closeDialog, saving = saving)
         null -> {}
     }
 }

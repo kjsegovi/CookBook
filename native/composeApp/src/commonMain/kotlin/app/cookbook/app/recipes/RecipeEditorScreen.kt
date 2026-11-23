@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -94,6 +95,7 @@ fun RecipeEditorScreen(cookbook: Cookbook, recipeId: String?, draftId: String?, 
     val uploading by vm.uploading.collectAsStateWithLifecycle()
     val sourceText by vm.sourceText.collectAsStateWithLifecycle()
     val saved by vm.saved.collectAsStateWithLifecycle()
+    val saving by vm.saving.collectAsStateWithLifecycle()
     LaunchedEffect(saved) { saved?.let(onSaved) }
     val s = state ?: return
     if (vm.missing) return MissingRecipe(onBack)
@@ -119,7 +121,7 @@ fun RecipeEditorScreen(cookbook: Cookbook, recipeId: String?, draftId: String?, 
             BannerText("A newer version is available. Reload it before saving${if (dirty) " (your unsaved changes will be replaced)" else ""}.")
         }
         error?.let { Banner(BannerKind.Error, Modifier.testTag("editor-error"), onDismiss = vm::dismissError) { BannerText(it) } }
-        draft?.let { ImportReview(it, sourceText, vm, newer) }
+        draft?.let { ImportReview(it, sourceText, vm, blocked = newer || saving) }
 
         Details(recipe, vm)
         PhotoEditor(recipe, vm, uploading)
@@ -141,8 +143,12 @@ fun RecipeEditorScreen(cookbook: Cookbook, recipeId: String?, draftId: String?, 
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             SecondaryButton("Cancel", onBack)
-            if (draftId != null) SecondaryButton("Keep as draft", vm::saveDraft, enabled = !uploading && !newer)
-            PrimaryButton(if (draftId != null) "Save to recipe library" else "Save recipe", vm::save, Modifier.testTag("editor-save"), enabled = !uploading && !newer) {
+            val ready = !uploading && !newer && !saving
+            if (draftId != null) SecondaryButton("Keep as draft", vm::saveDraft, enabled = ready)
+            PrimaryButton(
+                if (saving) "Saving…" else if (draftId != null) "Save to recipe library" else "Save recipe",
+                vm::save, Modifier.testTag("editor-save"), enabled = ready,
+            ) {
                 Icon(painterResource(Res.drawable.ic_check), null, Modifier.size(17.dp).padding(end = 4.dp))
             }
         }
@@ -166,14 +172,15 @@ private fun <T> SyncedText(
     value: T, show: (T) -> String, parse: (String) -> T, onValue: (T) -> Unit,
     label: String, placeholder: String, modifier: Modifier = Modifier, minLines: Int = 1,
 ) {
-    var text by rememberSaveable { mutableStateOf(show(value)) }
+    // Not saved state of its own: the form is (EditorViewModel), and the steps can be long.
+    var text by remember { mutableStateOf(show(value)) }
     LaunchedEffect(value) { if (parse(text) != value) text = show(value) }
     TextInput(text, { text = it; onValue(parse(it)) }, label, modifier, placeholder = placeholder, singleLine = minLines == 1, minLines = minLines)
 }
 
 /** The draft review: the import's warnings and its source text, saved with the draft. */
 @Composable
-private fun ImportReview(draft: ImportDraft, sourceText: String, vm: EditorViewModel, newer: Boolean) {
+private fun ImportReview(draft: ImportDraft, sourceText: String, vm: EditorViewModel, blocked: Boolean) {
     val colors = CookbookTheme.colors
     // The plain-text clipboard; its suspend replacement has no common way yet to build a text entry.
     @Suppress("DEPRECATION") val clipboard = LocalClipboardManager.current
@@ -185,7 +192,7 @@ private fun ImportReview(draft: ImportDraft, sourceText: String, vm: EditorViewM
         for (w in draft.warnings) Text(w, style = MaterialTheme.typography.bodyMedium, color = colors.muted)
         TextInput(sourceText, vm::setSourceText, "Recipe text or transcript", placeholder = "Paste the source recipe or video transcript here…", singleLine = false, minLines = 4)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            SecondaryButton("Save draft & source text", vm::saveDraft, enabled = !newer)
+            SecondaryButton("Save draft & source text", vm::saveDraft, enabled = !blocked)
             TextButton(onClick = {
                 clipboard.setText(AnnotatedString(
                     "Use CookBook to read import draft ${draft.id}. Turn its source text into a recipe draft. Preserve the source, photo, and stated quantities; flag missing details. Save a review-only draft.",

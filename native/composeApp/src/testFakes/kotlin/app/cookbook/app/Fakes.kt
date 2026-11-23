@@ -7,6 +7,7 @@ import app.cookbook.core.api.INVALID_CREDENTIALS
 import app.cookbook.core.api.ReadResult
 import app.cookbook.core.api.Session
 import app.cookbook.core.api.SignInFailure
+import app.cookbook.core.commands.applyCommand
 import app.cookbook.core.domain.initialState
 import app.cookbook.core.photos.PhotoFiles
 import app.cookbook.core.store.LocalStore
@@ -54,13 +55,19 @@ internal class FakeApi(var snapshot: Snapshot = Snapshot("household", 1, initial
         return if (knownRevision == snapshot.revision) ReadResult.Unchanged(snapshot.revision, snapshot.householdId) else ReadResult.Full(snapshot)
     }
     val commands = mutableListOf<Pair<String, JsonElement>>()
+    /** When set, the server applies each command at this time (as the real server stamps its own `updatedAt`). */
+    var serverClock: String? = null
     /** Uploads and commands in the order they reached the server. */
     val calls = mutableListOf<String>()
     override suspend fun command(type: String, payload: JsonElement, id: String, revision: Long, household: String): ReadResult {
         checkOnline()
         commands += type to payload
         calls += "command:$type"
-        snapshot = snapshot.copy(revision = snapshot.revision + 1)
+        val clock = serverClock
+        snapshot = snapshot.copy(
+            revision = snapshot.revision + 1,
+            state = if (clock != null) applyCommand(snapshot.state, type, payload, id, clock) else snapshot.state,
+        )
         return ReadResult.Full(snapshot)
     }
     override suspend fun setFlag(
