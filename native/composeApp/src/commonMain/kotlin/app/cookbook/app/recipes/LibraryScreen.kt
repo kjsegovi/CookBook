@@ -72,6 +72,7 @@ import app.cookbook.app.theme.CardShape
 import app.cookbook.app.photos.RecipePhoto
 import app.cookbook.app.theme.CookbookTheme
 import app.cookbook.app.ui.PageHead
+import app.cookbook.app.ui.SecondaryButton
 import app.cookbook.app.ui.Picker
 import app.cookbook.app.ui.PrimaryButton
 import app.cookbook.app.resources.ic_plus
@@ -99,8 +100,8 @@ private const val PAGE = 24
 
 /**
  * The recipe library (the website's `Library`): waiting drafts, search, filters, sort and the recipe grid.
- * [category] and [status] seed the filters from the route (`?category=`, `?status=`). [onImport] is null until the
- * import screen exists, and then hides the empty state's import button.
+ * [category] and [status] seed the filters from the route (`?category=`, `?status=`). [onImport] opens the import dialog (the website's
+ * "Import a link" button and the empty state's "Import a recipe").
  */
 @Composable
 fun LibraryScreen(
@@ -158,8 +159,11 @@ private fun LibraryContent(
         fullWidth("header") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 PageHead("Your recipe library", "${state.recipes.size} recipes, ready for whatever sounds good.")
-                if (onAddRecipe != null) PrimaryButton("Add recipe", onAddRecipe, Modifier.testTag("library-add")) {
-                    Icon(painterResource(Res.drawable.ic_plus), null, Modifier.size(18.dp).padding(end = 4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (onImport != null) SecondaryButton("Import a link", onImport, Modifier.testTag("library-import"))
+                    if (onAddRecipe != null) PrimaryButton("Add recipe", onAddRecipe, Modifier.testTag("library-add")) {
+                        Icon(painterResource(Res.drawable.ic_plus), null, Modifier.size(18.dp).padding(end = 4.dp))
+                    }
                 }
             }
         }

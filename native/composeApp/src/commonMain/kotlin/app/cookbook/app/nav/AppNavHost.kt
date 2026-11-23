@@ -25,6 +25,9 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
@@ -42,6 +45,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import app.cookbook.app.AppViewModel
+import app.cookbook.app.importing.ImportDialog
 import app.cookbook.app.recipes.LibraryScreen
 import app.cookbook.app.recipes.RecipeDetailScreen
 import app.cookbook.app.recipes.RecipeEditorScreen
@@ -147,10 +151,17 @@ fun AppNavHost(cookbook: Cookbook, app: AppViewModel, onSignIn: () -> Unit, navC
                 composable<Route.Home> { Placeholder("Your kitchen, all together.", "Recipes to keep. Meals to look forward to.") }
                 composable<Route.Recipes> { entry ->
                     val route = entry.toRoute<Route.Recipes>()
+                    var importing by rememberSaveable { mutableStateOf(false) }
+                    if (importing) ImportDialog(
+                        cookbook,
+                        onDismiss = { importing = false },
+                        onDraft = { importing = false; navController.navigate(Route.Draft(it)) },
+                    )
                     LibraryScreen(
                         cookbook, route.category, route.status,
                         onOpenRecipe = { navController.navigate(Route.Recipe(it)) },
                         onOpenDraft = { navController.navigate(Route.Draft(it)) },
+                        onImport = { importing = true },
                         onAddRecipe = { navController.navigate(Route.EditRecipe()) },
                     )
                 }
@@ -174,8 +185,14 @@ fun AppNavHost(cookbook: Cookbook, app: AppViewModel, onSignIn: () -> Unit, navC
                         onBack = { navController.popBackStack() },
                     )
                 }
-                // Replaced by the draft screen in Task 6.
-                composable<Route.Draft> { Placeholder("Review the draft", "The draft screen arrives in a later task.") }
+                // The draft review is the recipe editor in draft mode; saving to the library opens the recipe.
+                composable<Route.Draft> { entry ->
+                    RecipeEditorScreen(
+                        cookbook, null, entry.toRoute<Route.Draft>().id,
+                        onSaved = { navController.showSavedRecipe(it) },
+                        onBack = { navController.popBackStack() },
+                    )
+                }
                 composable<Route.Plan> { Placeholder("A good week starts here.", "Plan a fresh meal, cook a bigger batch, save some for later.") }
                 composable<Route.Menus> { Placeholder("Menus worth making again.", "Group recipes you make together and plan them in one step.") }
                 composable<Route.Pantry> { Placeholder("What’s in your kitchen", "A clear view of what you have, down to the last half bottle.") }
@@ -202,7 +219,9 @@ private fun NavHostController.showSavedRecipe(id: String) {
         popBackStack()
         return
     }
-    navigate(Route.Recipe(id)) { popUpTo<Route.EditRecipe> { inclusive = true } }
+    // The editor, or the draft review, is replaced by the recipe.
+    val editor = currentDestination?.id
+    navigate(Route.Recipe(id)) { if (editor != null) popUpTo(editor) { inclusive = true } }
 }
 
 /** The website's `.alerts` area: rejected changes first, then the error or the sync notice. */

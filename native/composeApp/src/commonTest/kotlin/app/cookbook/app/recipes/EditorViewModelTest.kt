@@ -159,6 +159,23 @@ class EditorViewModelTest {
         assertNull(vm.error.value)
     }
 
+    @Test fun savingADraftToTheLibraryAddsTheRecipeAndRemovesTheDraft() = runTest {
+        val w = world()
+        val vm = w.vm(draftId = "d1")
+        vm.update { it.copy(title = "Imported soup", steps = listOf("Simmer.")) }
+        vm.pasteIngredients("1 lemon")
+        vm.save()
+        advanceUntilIdle()
+        assertNull(vm.error.value)
+        val payload = w.queued("recipe.save")
+        // A draft's recipe is new to the library: no version guard.
+        assertNull(payload["expectedUpdatedAt"])
+        assertEquals("r9", vm.saved.value)
+        val state = w.cookbook.view.value!!.state
+        assertTrue(state.recipes.any { it.id == "r9" && it.title == "Imported soup" })
+        assertTrue(state.drafts.none { it.id == "d1" })
+    }
+
     @Test fun saveDraftSendsTheWebsitePayload() = runTest {
         val w = world()
         val vm = w.vm(draftId = "d1")

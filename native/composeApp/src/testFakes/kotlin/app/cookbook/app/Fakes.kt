@@ -73,7 +73,12 @@ internal class FakeApi(var snapshot: Snapshot = Snapshot("household", 1, initial
     override suspend fun setFlag(
         type: String, recordId: String, checked: Boolean, operationId: String, revision: Long, expectedUpdatedAt: String?,
     ) = error("unused")
-    override suspend fun importLink(url: String, id: String, household: String) = error("unused")
+    /** Answers [importLink]: the cookbook with the new draft, and the draft's id. */
+    var importer: (suspend (url: String, id: String, household: String) -> Pair<Snapshot, String>)? = null
+    override suspend fun importLink(url: String, id: String, household: String): Pair<Snapshot, String> {
+        checkOnline()
+        return (importer ?: error("unused"))(url, id, household)
+    }
     /** Each photoUrls request: (references, variant). */
     val photoUrlRequests = mutableListOf<Pair<List<String>, String>>()
     /** Answers photoUrls for one reference and variant: (url, fallback), or null when there is no such photo. */
