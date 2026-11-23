@@ -280,6 +280,22 @@ class SyncEngineTest {
         assertTrue(s.server.sent.isEmpty())
     }
 
+    @Test fun beforeSendArgumentErrorIsRetriedNotUpdateApp() = runTest {
+        val s = setup()
+        var uploads = 0
+        // A photo step failing with IllegalArgumentException is not a server answer this version can't read.
+        val engine = s.make(beforeSend = { uploads++; if (uploads == 1) throw IllegalArgumentException("Bad photo path") })
+        engine.enqueue("pantry.save", pantry("rice", "rice", 1, "kg"))
+        runCurrent()
+        assertEquals(1, engine.pending, "kept for a retry")
+        assertTrue(engine.status.value.problems.isEmpty(), "not a 426 problem")
+        assertTrue(s.server.sent.isEmpty())
+        advanceTimeBy(60_001L)
+        runCurrent()
+        assertEquals(0, engine.pending, "sent on the retry")
+        assertEquals(listOf("rice"), s.server.state.pantry.map { it.id })
+    }
+
     @Test fun aChangeQueuedDuringASendIsStillSent() = runTest {
         val s = setup()
         lateinit var engine: SyncEngine

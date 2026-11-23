@@ -131,4 +131,13 @@ class ContractTest {
             dispatcher.close()
         }
     }
+
+    @Test fun wrongPasswordShowsTheWebsitesText() {
+        Assume.assumeTrue("COOKBOOK_CONTRACT_URL is not set", url != null)
+        val config = BackendConfig(url!!, "local-preview", "http://127.0.0.1:4173")
+        val session = SupabaseSession(config, InMemorySessionStorage())
+        val failure = runBlocking { runCatching { session.signIn("qa@example.test", "not-the-password") }.exceptionOrNull() }
+        assertTrue(failure is app.cookbook.core.api.SignInFailure, "got $failure")
+        assertEquals("That email and password didn’t match. Please try again.", failure.message)
+    }
 }

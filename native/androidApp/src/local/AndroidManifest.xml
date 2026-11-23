@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Local build only (-Pcookbook.backend=local). Android 17 treats 10.0.2.2, the emulator's route to the host running
+     the synthetic backend, as the local network, which needs this runtime permission. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+</manifest>

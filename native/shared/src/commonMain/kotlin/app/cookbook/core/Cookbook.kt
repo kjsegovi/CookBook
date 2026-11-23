@@ -51,6 +51,7 @@ private const val OFFLINE = "You’re offline."
 // Copied from the website (src/components/kitchen.tsx, importUrl).
 private const val OFFLINE_IMPORT =
     "Saved while offline. When you’re back online, use Import a link with this address to bring in the recipe."
+private const val OUTBOX_UNREADABLE = "Some unsynced changes on this device could not be read."
 private val FLAGS = setOf("shopping.toggle", "recipe.favorite")
 
 /**
@@ -63,6 +64,11 @@ private val FLAGS = setOf("shopping.toggle", "recipe.favorite")
  * [pause]) hand their work to it and return at once. Screens collect the StateFlows from wherever they like (the main
  * thread in the apps). [scope] only bounds the cookbook's lifetime (cancel it to stop all background work); its own
  * dispatcher is not used. Tests pass their test dispatcher as [dispatcher].
+ *
+ * [scope] must use a `SupervisorJob` (for example `CoroutineScope(SupervisorJob())`): background work such as a retry
+ * timer runs as its children, and with a plain Job one unexpected failure would cancel the scope and stop every later
+ * sync. [online] may be called on any thread (the confined dispatcher's pool, not the main thread), so it must be
+ * thread-safe and quick, such as reading a value kept by a connectivity callback.
  */
 class Cookbook(
     val config: BackendConfig,
@@ -116,9 +122,12 @@ class Cookbook(
         sync()
     }
 
+    // The saved outbox couldn't be read this session; shown until the account changes.
+    private var outboxWarning: String? = null
+
     private fun reachedServer() {
         unreachable = false
-        _lastError.value = null
+        _lastError.value = outboxWarning
         _needsSignIn.value = false
     }
 
@@ -173,6 +182,9 @@ class Cookbook(
         )
         created = engine
         this.engine = engine
+        // Its stored rows are kept (the engine never writes them this session); opened with an empty queue.
+        outboxWarning = if (engine.outboxUnreadable) OUTBOX_UNREADABLE else null
+        if (outboxWarning != null) _lastError.value = outboxWarning
         watchers = scope.launch {
             launch { engine.view.collect { sync() } }
             launch { engine.status.collect { sync() } }
@@ -374,11 +386,22 @@ class Cookbook(
 
     // --- account ---
 
-    /** Signs in, then opens that account's cookbook and sends any changes waiting from before. */
+    /**
+     * Signs in, then opens that account's cookbook and sends any changes waiting from before. A refused sign-in throws
+     * [app.cookbook.core.api.SignInFailure]; a cookbook that then can't be read throws [SyncFailure].
+     */
     suspend fun signIn(email: String, password: String): Unit = withContext(dispatcher) {
         session.signIn(email, password)
         _needsSignIn.value = false
         open()
+    }
+
+    /**
+     * Emails a password reset link that returns to the website's recovery page, as the website's
+     * `resetPasswordForEmail(email, { redirectTo: publicAppUrl() + '?auth=recovery' })`.
+     */
+    suspend fun sendPasswordReset(email: String): Unit = withContext(dispatcher) {
+        session.sendPasswordReset(email, config.publicAppUrl + "?auth=recovery")
     }
 
     /**
@@ -389,6 +412,7 @@ class Cookbook(
         if (status.value.pending > 0 && !force) return@withContext false
         val account = _account.value
         stop()
+        outboxWarning = null
         api.reset()
         try { session.signOut() } catch (e: CancellationException) { throw e } catch (e: Exception) { /* forgotten locally regardless */ }
         account?.let { store.clearAccount(it) }

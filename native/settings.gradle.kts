@@ -14,4 +14,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "cookbook-native"
-include(":shared")
+include(":shared", ":composeApp", ":androidApp")

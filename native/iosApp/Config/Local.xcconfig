@@ -1,0 +1,7 @@
+// Local: the synthetic backend (node tests/fixtures/preview-backend.mjs) on this Mac, for the simulator.
+// Info-Local.plist allows plain HTTP to 127.0.0.1 and localhost only.
+COOKBOOK_BUILD = local
+COOKBOOK_SUPABASE_URL = http:/$()/127.0.0.1:54321
+COOKBOOK_PUBLISHABLE_KEY = local-preview
+COOKBOOK_PUBLIC_APP_URL = https:/$()/kjsegovi.github.io/CookBook/
+KOTLIN_FRAMEWORK_BUILD_TYPE = debug

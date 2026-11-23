@@ -50,6 +50,44 @@ class CookbookJvmTest {
         assertEquals(4, server.state.recipes.single().rating)
     }
 
+    @Test fun unreadableOutboxDoesNotOverwriteStoredRows() = runTest {
+        val driver = DriverFactory().create()
+        val store = SqlLocalStore(driver)
+        val server = FakeServer(shoppingSeed())
+        val session = FakeSession()
+        val api = FakeApi(server, session)
+        val first = Cookbook(CONFIG, session, store, api, backgroundScope, { api.online }, dispatcher = dispatcher)
+        first.open()
+        api.online = false
+        first.save("recipe.rate", buildJsonObject { put("id", "rice"); put("rating", 4) }).getOrThrow()
+        assertFalse(first.flush())
+        // The saved outbox row can't be read (damaged, or written by a newer version).
+        driver.execute(null, "UPDATE outbox SET payload = '{\"id\": '", 0)
+        fun storedRows(): List<String> = driver.executeQuery(null, "SELECT payload FROM outbox ORDER BY seq", { cursor ->
+            val rows = mutableListOf<String>()
+            while (cursor.next().value) rows += cursor.getString(0)!!
+            app.cash.sqldelight.db.QueryResult.Value(rows)
+        }, 0).value
+        val damaged = storedRows()
+        assertEquals(1, damaged.size)
+
+        api.online = true
+        val reopened = Cookbook(CONFIG, session, store, api, backgroundScope, { api.online }, dispatcher = dispatcher)
+        reopened.open()
+        assertEquals("Some unsynced changes on this device could not be read.", reopened.lastError.value)
+        assertEquals(0, reopened.status.value.pending, "opens with an empty queue")
+        // New changes still save and sync for this session, without replacing the stored rows.
+        api.online = false
+        reopened.save("pantry.save", pantry("salt", "salt", 1, "tsp")).getOrThrow()
+        assertEquals(damaged, storedRows(), "the stored rows are kept while offline")
+        api.online = true
+        assertTrue(reopened.flush())
+        assertEquals(listOf("salt"), server.state.pantry.map { it.id })
+        assertEquals(damaged, storedRows(), "and after syncing")
+        reopened.refresh()
+        assertEquals("Some unsynced changes on this device could not be read.", reopened.lastError.value, "still shown after a refresh")
+    }
+
     @Test fun cookbookWorkRunsOneAtATimeOffTheCallersThread() = runBlocking {
         val caller = Thread.currentThread()
         val threads = Collections.synchronizedSet(mutableSetOf<Thread>())

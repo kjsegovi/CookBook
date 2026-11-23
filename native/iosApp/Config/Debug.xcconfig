@@ -1,0 +1,6 @@
+// Debug: the staging backend. Publishable keys are public by design (see native/backends.properties).
+COOKBOOK_BUILD = debug
+COOKBOOK_SUPABASE_URL = https:/$()/kffbnmocjxnmjikukpyd.supabase.co
+COOKBOOK_PUBLISHABLE_KEY = sb_publishable_VkwC7RQKe-Dkk6bsXeK3Xg_e2Q44SkD
+COOKBOOK_PUBLIC_APP_URL = https:/$()/kjsegovi.github.io/CookBook/
+KOTLIN_FRAMEWORK_BUILD_TYPE = debug

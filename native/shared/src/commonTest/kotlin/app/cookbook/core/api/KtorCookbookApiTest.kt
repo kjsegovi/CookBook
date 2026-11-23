@@ -43,7 +43,7 @@ private class FakeSession(var token: String? = "tok") : Session {
     override val userId: StateFlow<String?> = MutableStateFlow("user-1")
     override suspend fun signIn(email: String, password: String) {}
     override suspend fun signOut() {}
-    override suspend fun sendPasswordReset(email: String) {}
+    override suspend fun sendPasswordReset(email: String, redirectTo: String) {}
 }
 
 private val config = BackendConfig("https://x.supabase.co", "pub-key", "https://cookbook.app")

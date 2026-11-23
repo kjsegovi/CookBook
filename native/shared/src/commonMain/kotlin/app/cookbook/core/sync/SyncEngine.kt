@@ -48,7 +48,10 @@ data class SyncStatus(val pending: Int, val problems: List<Problem>, val offline
 /** Shown when the server sent something this version can't read; 426 makes it a problem, not an endless retry. */
 const val UPDATE_APP = "This cookbook was saved by a newer version of CookBook. Update the app to continue."
 
-/** Any failure as a [SyncFailure]; data that can't be decoded (IllegalArgumentException, SerializationException) is 426. */
+/**
+ * Any failure as a [SyncFailure]; data that can't be decoded (IllegalArgumentException, SerializationException) is 426.
+ * Only use it for failures of a server call: an IllegalArgumentException from anything else is not a 426.
+ */
 internal fun asSyncFailure(error: Throwable): SyncFailure = when (error) {
     is SyncFailure -> error
     is DomainError -> SyncFailure(error.message ?: "This change could not be saved.", error.status)
@@ -64,6 +67,8 @@ private val COALESCIBLE = setOf("shopping.toggle", "recipe.favorite")
  * Threading: like the website's engine this is single-threaded. Call every method from [scope]'s dispatcher, which must
  * run one task at a time: in the apps that is [app.cookbook.core.Cookbook]'s confined background dispatcher, never the
  * UI thread. The flows may be collected anywhere; [sender], [reader] and [beforeSend] may switch dispatchers.
+ * An IllegalArgumentException from [sender] means its server answer couldn't be decoded (426, a problem); one from
+ * [beforeSend] is a status-0 failure, retried later.
  */
 class SyncEngine(
     initial: Snapshot,
@@ -89,9 +94,16 @@ class SyncEngine(
     // while a pass is finishing is still sent.
     private val passes = Mutex()
 
+    /**
+     * The saved outbox couldn't be read (damaged, or written by a newer version). The cookbook opens with an empty
+     * queue and this session never writes the outbox, so the stored rows are kept for a later version to read.
+     */
+    var outboxUnreadable = false
+        private set
+
     init {
-        // A damaged outbox is ignored rather than blocking the cookbook.
-        try { queue = store.outbox(account) } catch (e: Exception) { queue = emptyList() }
+        // A damaged outbox doesn't block the cookbook, and is never overwritten.
+        try { queue = store.outbox(account) } catch (e: Exception) { queue = emptyList(); outboxUnreadable = true }
         try { problemList = store.problems(account) } catch (e: Exception) { problemList = emptyList() }
     }
 
@@ -116,6 +128,7 @@ class SyncEngine(
     private fun changed() { _view.value = replay(); publishStatus() }
 
     private fun persistQueue() {
+        if (outboxUnreadable) return
         // Storage may fail (full disk); the change still syncs while the app stays open.
         try { store.replaceOutbox(account, queue) } catch (e: Exception) { }
     }
@@ -193,7 +206,16 @@ class SyncEngine(
                 val item = queue.first()
                 sending = item.id; publishStatus()
                 val saved = try {
-                    beforeSend()
+                    try {
+                        beforeSend()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: SyncFailure) {
+                        throw e
+                    } catch (e: Exception) {
+                        // Not a server answer (an upload step failing on this device): try again later, never a 426.
+                        throw SyncFailure(e.message ?: "This change could not be saved.", 0)
+                    }
                     sender.send(item.type, item.payload, item.id, confirmed.revision)
                 } catch (e: CancellationException) {
                     throw e
@@ -267,7 +289,8 @@ class SyncEngine(
         queue = queue.filter { it.id != item.id }.map { it.copy(payload = rewriteGuards(it.payload, replacements, versions)) }
         confirmed = saved
         // One transaction, so the saved cookbook and outbox never disagree after a crash.
-        try { store.writeConfirmed(account, confirmed, queue) } catch (e: Exception) { }
+        if (outboxUnreadable) persistConfirmed()
+        else try { store.writeConfirmed(account, confirmed, queue) } catch (e: Exception) { }
         changed()
     }
 

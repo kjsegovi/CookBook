@@ -46,7 +46,8 @@ internal class FakeSession(signedIn: Boolean = true) : Session {
     fun become(id: String) { user.value = id }
     override suspend fun signIn(email: String, password: String) { token = "token"; user.value = "user" }
     override suspend fun signOut() { token = null; user.value = null }
-    override suspend fun sendPasswordReset(email: String) {}
+    val resets = mutableListOf<Pair<String, String>>()
+    override suspend fun sendPasswordReset(email: String, redirectTo: String) { resets += email to redirectTo }
 }
 
 /** The cookbook API over [FakeServer]: flags answer with a delta, as set_cookbook_flag does. */

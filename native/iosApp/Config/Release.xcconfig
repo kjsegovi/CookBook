@@ -1,0 +1,6 @@
+// Release: the production backend. Publishable keys are public by design (see native/backends.properties).
+COOKBOOK_BUILD = release
+COOKBOOK_SUPABASE_URL = https:/$()/xnnomwmfjibtbgitnwcl.supabase.co
+COOKBOOK_PUBLISHABLE_KEY = sb_publishable_0EPyeOZiG7upy74LM5w9ZA_elioTTiq
+COOKBOOK_PUBLIC_APP_URL = https:/$()/kjsegovi.github.io/CookBook/
+KOTLIN_FRAMEWORK_BUILD_TYPE = release

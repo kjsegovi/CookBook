@@ -3,10 +3,14 @@ package app.cookbook.core.api
 import io.github.jan.supabase.auth.Auth
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Email
+import io.github.jan.supabase.auth.exception.AuthErrorCode
+import io.github.jan.supabase.auth.exception.AuthRestException
 import io.github.jan.supabase.auth.exception.NoSessionFoundException
 import io.github.jan.supabase.auth.user.UserSession
 import io.github.jan.supabase.auth.SessionManager
 import io.github.jan.supabase.createSupabaseClient
+import io.github.jan.supabase.exceptions.HttpRequestException
+import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.github.jan.supabase.exceptions.RestException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -30,10 +34,21 @@ interface Session {
      */
     suspend fun refreshAccessToken(): String? = null
     val userId: StateFlow<String?>
+    /** Throws [SignInFailure] with the text to show when the server refuses the sign-in or can't be reached. */
     suspend fun signIn(email: String, password: String)
     suspend fun signOut()
-    suspend fun sendPasswordReset(email: String)
+    /** Emails a reset link that opens [redirectTo]. */
+    suspend fun sendPasswordReset(email: String, redirectTo: String)
 }
+
+/** Copied from the website (src/app.tsx, Login). */
+const val INVALID_CREDENTIALS = "That email and password didn’t match. Please try again."
+
+/** A refused or failed sign-in; [message] is the text the sign-in screen shows. */
+class SignInFailure(message: String) : Exception(message)
+
+// Copied from the website (src/app.tsx).
+private const val OFFLINE_SIGN_IN = "You’re offline."
 
 /** Tokens this close to expiry are refreshed before use, as the website's getSession() does. */
 private val EXPIRY_MARGIN = 60.seconds
@@ -78,7 +93,6 @@ class SupabaseSession(config: BackendConfig, storage: SessionStorage) : Session 
         install(Auth) { sessionManager = StorageSessionManager(storage) }
     }
     private val auth get() = client.auth
-    private val redirect = config.publicAppUrl
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val user = MutableStateFlow<String?>(null)
     override val userId: StateFlow<String?> = user.asStateFlow()
@@ -108,7 +122,17 @@ class SupabaseSession(config: BackendConfig, storage: SessionStorage) : Session 
     }
 
     override suspend fun signIn(email: String, password: String) {
-        auth.signInWith(Email) { this.email = email; this.password = password }
+        try {
+            auth.signInWith(Email) { this.email = email; this.password = password }
+        } catch (e: AuthRestException) {
+            // As the website: its own text for a wrong password, otherwise the server's message.
+            val wrong = e.errorCode == AuthErrorCode.InvalidCredentials || e.error == "invalid_credentials"
+            throw SignInFailure(if (wrong) INVALID_CREDENTIALS else e.errorDescription.ifBlank { e.error })
+        } catch (e: HttpRequestException) {
+            throw SignInFailure(OFFLINE_SIGN_IN)
+        } catch (e: HttpRequestTimeoutException) {
+            throw SignInFailure(OFFLINE_SIGN_IN)
+        }
         user.value = auth.currentUserOrNull()?.id
     }
 
@@ -118,5 +142,5 @@ class SupabaseSession(config: BackendConfig, storage: SessionStorage) : Session 
         user.value = null
     }
 
-    override suspend fun sendPasswordReset(email: String) = auth.resetPasswordForEmail(email, redirect)
+    override suspend fun sendPasswordReset(email: String, redirectTo: String) = auth.resetPasswordForEmail(email, redirectTo)
 }
