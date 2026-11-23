@@ -4,6 +4,7 @@ import app.cookbook.core.api.BackendConfig
 import app.cookbook.core.api.CookbookApi
 import app.cookbook.core.api.ReadResult
 import app.cookbook.core.api.Session
+import app.cookbook.core.photos.PhotoFiles
 import app.cookbook.core.store.Snapshot
 import app.cookbook.core.sync.CollectionPatch
 import app.cookbook.core.sync.FakeServer
@@ -121,7 +122,16 @@ internal class FakeApi(val server: FakeServer, private val session: FakeSession?
     }
 
     override suspend fun photoUrls(references: List<String>, variant: String) = error("unused")
-    override suspend fun uploadPhoto(id: String, photo: ByteArray, photoType: String, thumbnail: ByteArray?) = error("unused")
+
+    /** Photos the server keeps, by id: (type, photo, thumbnail). */
+    val photos = mutableMapOf<String, Triple<String, ByteArray, ByteArray?>>()
+    override suspend fun uploadPhoto(id: String, photo: ByteArray, photoType: String, thumbnail: ByteArray?): String {
+        check(); calls += "upload:$id"
+        // Uploading the same id again is a success, as on the server.
+        photos.getOrPut(id) { Triple(photoType, photo, thumbnail) }
+        val extension = when (photoType) { "image/png" -> "png"; "image/jpeg" -> "jpg"; else -> "webp" }
+        return "photo:$HOUSEHOLD/$id.$extension"
+    }
     override suspend fun export() = error("unused")
     override suspend fun restore(backup: JsonObject) = error("unused")
     override suspend fun remindersBegin(list: String, returnUrl: String) = error("unused")
@@ -147,11 +157,24 @@ internal class World(scope: TestScope, signedIn: Boolean = true) {
     var time = SEED_TIME + 1_000_000
     /** The device clock throws this while set (an unexpected failure while saving). */
     var clockFailure: Throwable? = null
+    val files = MemoryPhotoFiles()
     val cookbook = Cookbook(
         CONFIG, session, store, api, scope.backgroundScope, { online && api.online },
-        { clockFailure?.let { throw it }; time += 5; time }, scope.dispatcher,
+        { clockFailure?.let { throw it }; time += 5; time }, scope.dispatcher, photoFiles = files,
     )
 
     fun goOffline() { online = false; api.online = false; cookbook.connectivityChanged() }
     fun goOnline() { online = true; api.online = true; cookbook.connectivityChanged() }
 }
+
+/** Photo files kept in memory; paths are the names, as on the device. */
+internal class MemoryPhotoFiles : PhotoFiles {
+    val files = mutableMapOf<String, ByteArray>()
+    override suspend fun write(name: String, bytes: ByteArray): String { files[name] = bytes.copyOf(); return name }
+    override suspend fun read(path: String): ByteArray? = files[path]?.copyOf()
+    override suspend fun delete(path: String) { files.remove(path) }
+}
+
+/** The first bytes of a WebP file (enough for the server's format check). */
+internal val WEBP = "RIFF\u0000\u0000\u0000\u0000WEBPVP8 photo".encodeToByteArray()
+internal val WEBP_THUMB = "RIFF\u0000\u0000\u0000\u0000WEBPVP8 thumb".encodeToByteArray()

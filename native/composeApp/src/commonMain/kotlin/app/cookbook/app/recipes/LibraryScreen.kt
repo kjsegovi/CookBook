@@ -66,10 +66,10 @@ import app.cookbook.app.resources.ic_chevron_down
 import app.cookbook.app.resources.ic_clock
 import app.cookbook.app.resources.ic_heart
 import app.cookbook.app.resources.ic_heart_filled
-import app.cookbook.app.resources.ic_image
 import app.cookbook.app.resources.ic_search
 import app.cookbook.app.resources.ic_sliders_horizontal
 import app.cookbook.app.theme.CardShape
+import app.cookbook.app.photos.RecipePhoto
 import app.cookbook.app.theme.CookbookTheme
 import app.cookbook.app.ui.PageHead
 import app.cookbook.app.ui.Stars
@@ -300,13 +300,10 @@ private fun RecipeCard(recipe: Recipe, ready: Boolean, onOpen: () -> Unit, onFav
     }
 }
 
-/** Where the photo goes; Task 4 puts the image here. */
+/** The card's photo (its thumbnail). */
 @Composable
-private fun PhotoSlot(@Suppress("UNUSED_PARAMETER") recipe: Recipe) {
-    val colors = CookbookTheme.colors
-    Box(Modifier.fillMaxWidth().aspectRatio(4f / 3f).background(colors.wash), contentAlignment = Alignment.Center) {
-        Icon(painterResource(Res.drawable.ic_image), null, tint = colors.muted, modifier = Modifier.size(28.dp))
-    }
+private fun PhotoSlot(recipe: Recipe) {
+    RecipePhoto(recipe.image, recipe.title, Modifier.fillMaxWidth().aspectRatio(4f / 3f))
 }
 
 /** JavaScript prints 2.0 as `2` and 1.5 as `1.5`. */

@@ -10,6 +10,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -25,17 +26,28 @@ import app.cookbook.app.auth.AuthState
 import app.cookbook.app.auth.AuthViewModel
 import app.cookbook.app.auth.SignInScreen
 import app.cookbook.app.nav.AppNavHost
+import app.cookbook.app.photos.LocalPhotoLoader
+import app.cookbook.app.photos.photoImageLoader
 import app.cookbook.app.resources.Res
 import app.cookbook.app.resources.ic_book_open
 import app.cookbook.app.theme.CookbookTheme
 import app.cookbook.core.Cookbook
+import coil3.SingletonImageLoader
+import coil3.compose.LocalPlatformContext
+import coil3.compose.setSingletonImageLoaderFactory
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import org.jetbrains.compose.resources.painterResource
 
 /** The root of both apps: Android calls it from `setContent`, iOS through `MainViewController`. */
 @Composable
-fun App(container: AppContainer) = App(container.cookbook, container.platform.onlineChanges, container.platform.foregroundEvents)
+fun App(container: AppContainer) {
+    // One photo image loader for the process, so its memory cache survives a rotation.
+    setSingletonImageLoaderFactory { context -> photoImageLoader(context, container.photos) }
+    CompositionLocalProvider(LocalPhotoLoader provides SingletonImageLoader.get(LocalPlatformContext.current)) {
+        App(container.cookbook, container.platform.onlineChanges, container.platform.foregroundEvents)
+    }
+}
 
 /** [App] on a given cookbook, so tests can run it on fakes. */
 @OptIn(ExperimentalComposeUiApi::class)

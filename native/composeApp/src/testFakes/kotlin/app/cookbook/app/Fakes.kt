@@ -8,6 +8,7 @@ import app.cookbook.core.api.ReadResult
 import app.cookbook.core.api.Session
 import app.cookbook.core.api.SignInFailure
 import app.cookbook.core.domain.initialState
+import app.cookbook.core.photos.PhotoFiles
 import app.cookbook.core.store.LocalStore
 import app.cookbook.core.store.OutboxItem
 import app.cookbook.core.store.PendingUpload
@@ -53,9 +54,12 @@ internal class FakeApi(var snapshot: Snapshot = Snapshot("household", 1, initial
         return if (knownRevision == snapshot.revision) ReadResult.Unchanged(snapshot.revision, snapshot.householdId) else ReadResult.Full(snapshot)
     }
     val commands = mutableListOf<Pair<String, JsonElement>>()
+    /** Uploads and commands in the order they reached the server. */
+    val calls = mutableListOf<String>()
     override suspend fun command(type: String, payload: JsonElement, id: String, revision: Long, household: String): ReadResult {
         checkOnline()
         commands += type to payload
+        calls += "command:$type"
         snapshot = snapshot.copy(revision = snapshot.revision + 1)
         return ReadResult.Full(snapshot)
     }
@@ -63,8 +67,20 @@ internal class FakeApi(var snapshot: Snapshot = Snapshot("household", 1, initial
         type: String, recordId: String, checked: Boolean, operationId: String, revision: Long, expectedUpdatedAt: String?,
     ) = error("unused")
     override suspend fun importLink(url: String, id: String, household: String) = error("unused")
-    override suspend fun photoUrls(references: List<String>, variant: String) = error("unused")
-    override suspend fun uploadPhoto(id: String, photo: ByteArray, photoType: String, thumbnail: ByteArray?) = error("unused")
+    /** Each photoUrls request: (references, variant). */
+    val photoUrlRequests = mutableListOf<Pair<List<String>, String>>()
+    /** Answers photoUrls for one reference and variant: (url, fallback), or null when there is no such photo. */
+    var signedUrl: (reference: String, variant: String) -> Pair<String, String?>? = { reference, variant -> "https://signed.example.test/$variant/$reference" to null }
+    override suspend fun photoUrls(references: List<String>, variant: String): Map<String, Pair<String, String?>> {
+        checkOnline()
+        photoUrlRequests += references to variant
+        return references.mapNotNull { reference -> signedUrl(reference, variant)?.let { reference to it } }.toMap()
+    }
+    override suspend fun uploadPhoto(id: String, photo: ByteArray, photoType: String, thumbnail: ByteArray?): String {
+        checkOnline()
+        calls += "upload:$id"
+        return "photo:${snapshot.householdId}/$id." + (if (photoType == "image/jpeg") "jpg" else if (photoType == "image/png") "png" else "webp")
+    }
     override suspend fun export() = error("unused")
     override suspend fun restore(backup: JsonObject) = error("unused")
     override suspend fun remindersBegin(list: String, returnUrl: String) = error("unused")
@@ -86,10 +102,21 @@ internal class MemoryStore : LocalStore {
     override fun replaceOutbox(account: String, items: List<OutboxItem>) { outboxes[account] = items }
     override fun problems(account: String) = problemLists[account] ?: emptyList()
     override fun replaceProblems(account: String, items: List<Problem>) { problemLists[account] = items }
-    override fun pendingUploads(account: String) = emptyList<PendingUpload>()
-    override fun addPendingUpload(account: String, upload: PendingUpload) {}
-    override fun removePendingUpload(id: String) {}
-    override fun clearAccount(account: String) { snapshots.remove(account); outboxes.remove(account); problemLists.remove(account) }
+    private val uploads = mutableMapOf<String, List<PendingUpload>>()
+    override fun pendingUploads(account: String) = uploads[account] ?: emptyList()
+    override fun addPendingUpload(account: String, upload: PendingUpload) { uploads[account] = pendingUploads(account) + upload }
+    override fun removePendingUpload(id: String) { uploads.keys.toList().forEach { uploads[it] = uploads.getValue(it).filter { u -> u.id != id } } }
+    override fun clearAccount(account: String) {
+        snapshots.remove(account); outboxes.remove(account); problemLists.remove(account); uploads.remove(account)
+    }
     override fun lastAccount() = last
     override fun setLastAccount(account: String?) { last = account }
+}
+
+/** Photo files kept in memory; paths are the names, as on the device. */
+internal class MemoryPhotoFiles : PhotoFiles {
+    val files = mutableMapOf<String, ByteArray>()
+    override suspend fun write(name: String, bytes: ByteArray): String { files[name] = bytes.copyOf(); return name }
+    override suspend fun read(path: String): ByteArray? = files[path]?.copyOf()
+    override suspend fun delete(path: String) { files.remove(path) }
 }

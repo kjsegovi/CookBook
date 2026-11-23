@@ -4,6 +4,8 @@ import androidx.compose.ui.window.ComposeUIViewController
 import app.cookbook.core.api.BackendConfig
 import app.cookbook.core.api.KeychainSessionStorage
 import app.cookbook.core.api.SessionStorage
+import app.cookbook.core.photos.PhotoFiles
+import app.cookbook.core.photos.iosPhotoFiles
 import app.cookbook.core.store.DriverFactory
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -23,10 +25,11 @@ import platform.darwin.DISPATCH_QUEUE_SERIAL_WITH_AUTORELEASE_POOL
 import platform.darwin.dispatch_queue_create
 import kotlin.concurrent.Volatile
 
-/** The iOS host's services: SQLite file `cookbook.db`, the Keychain, and NWPathMonitor for connectivity. */
+/** The iOS host's services: SQLite file `cookbook.db`, the Keychain, photo files in Application Support, and NWPathMonitor for connectivity. */
 class IosPlatformServices : PlatformServices {
     override val driverFactory = DriverFactory()
     override val sessionStorage: SessionStorage = KeychainSessionStorage()
+    override val photoFiles: PhotoFiles = iosPhotoFiles()
 
     @Volatile private var connected = true
     private val changes = MutableStateFlow(true)

@@ -11,7 +11,10 @@ import app.cookbook.core.domain.Recipe
 import app.cookbook.core.domain.blankRecipe
 import app.cookbook.core.domain.parseHttpUrl
 import app.cookbook.core.json.CookbookJson
+import app.cookbook.core.photos.PhotoFiles
+import app.cookbook.core.photos.photoCacheName
 import app.cookbook.core.store.LocalStore
+import app.cookbook.core.store.PendingUpload
 import app.cookbook.core.store.Snapshot
 import app.cookbook.core.sync.CommandSender
 import app.cookbook.core.sync.SnapshotReader
@@ -54,6 +57,8 @@ private const val OFFLINE_IMPORT =
     "Saved while offline. When you’re back online, use Import a link with this address to bring in the recipe."
 private const val OUTBOX_UNREADABLE = "Some unsynced changes on this device could not be read."
 private val FLAGS = setOf("shopping.toggle", "recipe.favorite")
+// Adapted from the website (src/lib/photo-cache.ts, queueUpload).
+private const val NO_OFFLINE_PHOTOS = "This device can’t keep photos offline. Add the photo when you’re online."
 
 /**
  * The one object the app screens use: the signed-in cookbook, saved on this device and synced in the background.
@@ -70,6 +75,9 @@ private val FLAGS = setOf("shopping.toggle", "recipe.favorite")
  * timer runs as its children, and with a plain Job one unexpected failure would cancel the scope and stop every later
  * sync. [online] may be called on any thread (the confined dispatcher's pool, not the main thread), so it must be
  * thread-safe and quick, such as reading a value kept by a connectivity callback.
+ *
+ * [photoFiles] keeps photos added on this device: their display copies, and the ones waiting to upload. Without it
+ * photos can only be added while online.
  */
 class Cookbook(
     val config: BackendConfig,
@@ -80,6 +88,7 @@ class Cookbook(
     private val online: () -> Boolean,
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1),
+    private val photoFiles: PhotoFiles? = null,
 ) {
     /** Where the engine and every state change run: [scope]'s lifetime on the confined [dispatcher]. */
     private val scope = CoroutineScope(scope.coroutineContext + dispatcher)
@@ -180,6 +189,8 @@ class Cookbook(
             sender = CommandSender { type, payload, id, revision -> send(created!!, type, payload, id, revision) },
             reader = SnapshotReader { read(created!!) },
             online = online, scope = scope, now = now,
+            // Photos added offline upload before the changes that use them, as on the website.
+            beforeSend = { uploadPendingPhotos(account) },
         )
         created = engine
         this.engine = engine
@@ -386,6 +397,80 @@ class Cookbook(
         return id
     }
 
+    // --- photos ---
+
+    /**
+     * Adds a prepared photo ([bytes] of type [mime], with an optional smaller [thumbnail]) and returns its `photo:`
+     * reference for a recipe to use straight away. The photo shows from this device at once. Online it uploads now;
+     * offline, or when the server can't be reached, it is kept here and uploads before the next change is sent. A
+     * refused upload throws [SyncFailure]. Port of the website's `uploadPhoto` (src/lib/api.ts).
+     */
+    suspend fun addPhoto(bytes: ByteArray, mime: String, thumbnail: ByteArray? = null): String = withContext(dispatcher) {
+        val engine = engine ?: throw DomainError(NOT_OPEN, 409)
+        val account = _account.value ?: throw DomainError(NOT_OPEN, 409)
+        // The id is chosen here, so the recipe can refer to the photo before it is uploaded.
+        val id = Ids.uuid()
+        val extension = extensionOf(mime)
+        val reference = "photo:" + engine.confirmedSnapshot.householdId + "/" + id + "." + extension
+        photoFiles?.let { files ->
+            try {
+                files.write(photoCacheName(reference, "full"), bytes)
+                files.write(photoCacheName(reference, "thumbnail"), thumbnail ?: bytes)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Only the offline display copy is lost; the photo still loads from the server.
+            }
+        }
+        // The server keeps WebP previews only. A JPEG one (iOS has no WebP encoder) is shown on this device, and
+        // other devices use the full photo, as for the website's fallback upload.
+        val preview = thumbnail?.takeIf(::isWebp)
+        if (online()) {
+            try {
+                return@withContext call { api.uploadPhoto(id, bytes, mime, preview) }
+            } catch (e: SyncFailure) {
+                // No connection: keep it for later. Anything else is the server refusing the photo.
+                if (e.status != 0) throw e
+            }
+        }
+        val files = photoFiles ?: throw DomainError(NO_OFFLINE_PHOTOS, 409)
+        val photoPath = files.write("uploads/$id.$extension", bytes)
+        val thumbPath = preview?.let { files.write("uploads/$id.thumb.webp", it) }
+        store.addPendingUpload(account, PendingUpload(id, photoPath, thumbPath))
+        reference
+    }
+
+    /**
+     * Uploads every photo waiting on this device, oldest first, removing each once the server has it. The server
+     * accepts the same id again, so a photo whose answer was lost is simply sent again. Any failure stops here and
+     * holds back the change about to be sent.
+     */
+    private suspend fun uploadPendingPhotos(account: String) {
+        val files = photoFiles ?: return
+        for (upload in store.pendingUploads(account)) {
+            val photo = files.read(upload.photoPath)
+            // A photo whose file is gone can't be sent; it is forgotten, as on the website.
+            if (photo != null) {
+                val thumbnail = upload.thumbPath?.let { files.read(it) }
+                call { api.uploadPhoto(upload.id, photo, mimeOf(upload.photoPath), thumbnail) }
+            }
+            store.removePendingUpload(upload.id)
+            forget(upload)
+        }
+    }
+
+    private suspend fun forget(upload: PendingUpload) {
+        val files = photoFiles ?: return
+        try {
+            files.delete(upload.photoPath)
+            upload.thumbPath?.let { files.delete(it) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // A leftover file only takes space.
+        }
+    }
+
     // --- account ---
 
     /**
@@ -411,12 +496,15 @@ class Cookbook(
      * unless [force] is set (the screen first warns that they will be lost).
      */
     suspend fun signOut(force: Boolean = false): Boolean = withContext(dispatcher) {
-        if (status.value.pending > 0 && !force) return@withContext false
         val account = _account.value
+        // Photos waiting to upload are unsent changes too.
+        val uploads = account?.let { store.pendingUploads(it) } ?: emptyList()
+        if ((status.value.pending > 0 || uploads.isNotEmpty()) && !force) return@withContext false
         stop()
         outboxWarning = null
         api.reset()
         try { session.signOut() } catch (e: CancellationException) { throw e } catch (e: Exception) { /* forgotten locally regardless */ }
+        uploads.forEach { forget(it) }
         account?.let { store.clearAccount(it) }
         store.setLastAccount(null)
         _account.value = null
@@ -427,3 +515,11 @@ class Cookbook(
         true
     }
 }
+
+private fun extensionOf(mime: String) = when (mime) { "image/png" -> "png"; "image/jpeg" -> "jpg"; else -> "webp" }
+
+private fun mimeOf(path: String) = when (path.substringAfterLast('.')) { "png" -> "image/png"; "jpg" -> "image/jpeg"; else -> "image/webp" }
+
+/** The RIFF....WEBP header the server checks for. */
+private fun isWebp(bytes: ByteArray) =
+    bytes.size >= 12 && bytes.decodeToString(0, 4) == "RIFF" && bytes.decodeToString(8, 12) == "WEBP"

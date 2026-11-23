@@ -10,16 +10,19 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import app.cookbook.app.PlatformServices
 import app.cookbook.core.api.SessionStorage
 import app.cookbook.core.api.SharedPreferencesSessionStorage
+import app.cookbook.core.photos.PhotoFiles
+import app.cookbook.core.photos.androidPhotoFiles
 import app.cookbook.core.store.DriverFactory
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** SQLite, the saved sign-in and connectivity (a ConnectivityManager default-network callback). */
+/** SQLite, the saved sign-in, photo files and connectivity (a ConnectivityManager default-network callback). */
 class AndroidPlatformServices(context: Context) : PlatformServices {
     override val driverFactory = DriverFactory(context.applicationContext)
     override val sessionStorage: SessionStorage = SharedPreferencesSessionStorage(context.applicationContext)
+    override val photoFiles: PhotoFiles = androidPhotoFiles(context)
 
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
     private val changes = MutableStateFlow(currentlyOnline())

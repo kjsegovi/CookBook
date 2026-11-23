@@ -43,6 +43,7 @@ kotlin {
             implementation(libs.sqldelight.runtime)
             implementation(libs.ktor.client.core)
             implementation(libs.supabase.auth)
+            implementation(libs.okio)
         }
         androidMain.dependencies { 
             implementation(libs.sqldelight.android.driver)

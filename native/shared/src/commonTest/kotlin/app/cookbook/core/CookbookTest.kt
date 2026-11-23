@@ -1,15 +1,20 @@
 package app.cookbook.core
 
 import app.cookbook.core.domain.DomainError
+import app.cookbook.core.photos.photoCacheName
+import app.cookbook.core.sync.HOUSEHOLD
+import app.cookbook.core.sync.sample
 import app.cookbook.core.sync.SyncFailure
 import app.cookbook.core.sync.UPDATE_APP
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -263,5 +268,89 @@ class CookbookTest {
         assertEquals(opened + 1, w.api.resets, "switching accounts")
         assertTrue(w.cookbook.signOut(force = true))
         assertEquals(opened + 2, w.api.resets, "signing out")
+    }
+
+    // --- photos ---
+
+    private fun idOf(reference: String) = reference.substringAfter('/').substringBefore('.')
+
+    @Test fun addPhotoOnlineUploadsWithTheChosenId() = runTest {
+        val w = World(this)
+        w.cookbook.open()
+        val reference = w.cookbook.addPhoto(WEBP, "image/webp", WEBP_THUMB)
+        assertTrue(Regex("photo:$HOUSEHOLD/[0-9a-f-]{36}\\.webp").matches(reference), reference)
+        val id = idOf(reference)
+        assertEquals(listOf("read:null", "upload:$id"), w.api.calls)
+        assertContentEquals(WEBP_THUMB, w.api.photos[id]!!.third)
+        // Shown from this device at once, in both sizes.
+        assertContentEquals(WEBP, w.files.read(photoCacheName(reference, "full")))
+        assertContentEquals(WEBP_THUMB, w.files.read(photoCacheName(reference, "thumbnail")))
+        assertEquals(emptyList(), w.store.pendingUploads("user"))
+    }
+
+    @Test fun photoAddedOfflineUploadsBeforeTheCommandThatUsesIt() = runTest {
+        val w = World(this)
+        w.cookbook.open()
+        w.goOffline()
+        val reference = w.cookbook.addPhoto(WEBP, "image/webp", WEBP_THUMB)
+        val id = idOf(reference)
+        assertEquals(id, w.store.pendingUploads("user").single().id)
+        assertContentEquals(WEBP, w.files.read(photoCacheName(reference, "full")))
+        // The recipe save is never blocked by the photo.
+        w.cookbook.save("recipe.save", sample(mapOf("image" to JsonPrimitive(reference)))).getOrThrow()
+        assertEquals(reference, w.cookbook.state.recipes.single().image)
+        w.goOnline()
+        assertTrue(w.cookbook.flush())
+        assertEquals(listOf("read:null", "upload:$id", "command:recipe.save"), w.api.calls)
+        assertEquals(reference, w.server.state.recipes.single().image)
+        assertContentEquals(WEBP_THUMB, w.api.photos[id]!!.third)
+        assertEquals(emptyList(), w.store.pendingUploads("user"))
+        assertTrue(w.files.files.keys.none { it.startsWith("uploads/") }, "the queued copies are removed")
+        assertContentEquals(WEBP, w.files.read(photoCacheName(reference, "full")), "the display copy stays")
+    }
+
+    @Test fun anUnreachableServerQueuesThePhoto() = runTest {
+        val w = World(this)
+        w.cookbook.open()
+        w.api.online = false  // the device thinks it is online
+        val reference = w.cookbook.addPhoto(WEBP, "image/webp", null)
+        assertEquals(idOf(reference), w.store.pendingUploads("user").single().id)
+        assertNull(w.store.pendingUploads("user").single().thumbPath)
+    }
+
+    @Test fun aRefusedUploadIsAnError() = runTest {
+        val w = World(this)
+        w.cookbook.open()
+        w.api.signedIn = false
+        assertEquals(401, assertFailsWith<SyncFailure> { w.cookbook.addPhoto(WEBP, "image/webp", null) }.status)
+        assertEquals(emptyList(), w.store.pendingUploads("user"))
+    }
+
+    @Test fun onlyWebPPreviewsAreUploaded() = runTest {
+        val w = World(this)
+        w.cookbook.open()
+        val jpeg = byteArrayOf(-1, -40, -1, 1, 2, 3)
+        val jpegThumb = byteArrayOf(-1, -40, -1, 4)
+        val reference = w.cookbook.addPhoto(jpeg, "image/jpeg", jpegThumb)
+        assertTrue(reference.endsWith(".jpg"))
+        // The server keeps WebP previews only; the JPEG one is shown on this device.
+        assertNull(w.api.photos[idOf(reference)]!!.third)
+        assertContentEquals(jpegThumb, w.files.read(photoCacheName(reference, "thumbnail")))
+    }
+
+    @Test fun signOutClearsPendingUploadsOnlyWithForce() = runTest {
+        val w = World(this)
+        w.cookbook.open()
+        w.goOffline()
+        w.cookbook.addPhoto(WEBP, "image/webp", WEBP_THUMB)
+        // A photo waiting to upload is an unsynced change.
+        assertFalse(w.cookbook.signOut())
+        assertEquals("user", w.session.userId.value, "nothing happened")
+        assertEquals(1, w.store.pendingUploads("user").size)
+        assertTrue(w.files.files.keys.any { it.startsWith("uploads/") })
+        assertTrue(w.cookbook.signOut(force = true))
+        assertNull(w.session.userId.value)
+        assertEquals(emptyList(), w.store.pendingUploads("user"))
+        assertTrue(w.files.files.keys.none { it.startsWith("uploads/") })
     }
 }
