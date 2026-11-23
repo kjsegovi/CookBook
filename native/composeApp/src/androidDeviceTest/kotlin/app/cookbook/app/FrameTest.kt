@@ -8,7 +8,6 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -136,10 +135,25 @@ class FrameTest {
 
         rule.onNodeWithText("Sign in").performClick()
         rule.onNodeWithText("Welcome to your kitchen.").assertIsDisplayed()
-        rule.onNodeWithText("Back to my cookbook").performScrollTo().performClick()
+        rule.onNodeWithText("Back to my cookbook").performClick()
 
         rule.onNodeWithTag("tab-recipes").assertIsSelected()
         rule.onNodeWithTag("library-search").assertTextContains("soup")
+    }
+
+    @Test fun backClosesTheSignInOverlay() {
+        launch(signedIn = false, online = false)
+        rule.onNodeWithTag("tab-recipes").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTagCount("sync-banner") > 0 }
+        rule.onNodeWithText("Sign in").performClick()
+        rule.onNodeWithText("Welcome to your kitchen.").assertIsDisplayed()
+
+        androidx.test.espresso.Espresso.pressBack()
+
+        // The overlay is gone, the frame is on the same tab, and the app is still running.
+        rule.waitUntil(5_000) { rule.onAllNodes(androidx.compose.ui.test.hasText("Welcome to your kitchen.")).fetchSemanticsNodes().isEmpty() }
+        rule.onNodeWithTag("tab-recipes").assertIsSelected()
+        assertTrue(scenario!!.state.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))
     }
 
     @Test fun problemCardKeepMineRetries() {

@@ -13,7 +13,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.input.pointer.pointerInput
@@ -36,6 +38,7 @@ import org.jetbrains.compose.resources.painterResource
 fun App(container: AppContainer) = App(container.cookbook, container.platform.onlineChanges, container.platform.foregroundEvents)
 
 /** [App] on a given cookbook, so tests can run it on fakes. */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun App(cookbook: Cookbook, onlineChanges: Flow<Boolean>, foregroundEvents: Flow<Unit> = emptyFlow()) {
     // Connection changes send waiting changes and update the offline state.
@@ -63,6 +66,9 @@ internal fun App(cookbook: Cookbook, onlineChanges: Flow<Boolean>, foregroundEve
                 AuthState.Ready -> {}
                 // Covers the frame and keeps touches from reaching it.
                 is AuthState.SignedOut -> Box(Modifier.fillMaxSize().pointerInput(Unit) {}) {
+                    // Registered when the overlay appears, so it comes after (and wins over) the navigation's own back
+                    // handling: back closes the sign-in screen instead of popping the screen hidden behind it.
+                    if (open) BackHandler { auth.cancelSignIn() }
                     SignInScreen(auth, s.error, onCancel = if (open) auth::cancelSignIn else null)
                 }
             }

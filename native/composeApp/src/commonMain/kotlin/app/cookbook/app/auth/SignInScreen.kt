@@ -84,6 +84,12 @@ fun SignInScreen(viewModel: AuthViewModel, error: String?, onCancel: (() -> Unit
         contentAlignment = Alignment.TopCenter,
     ) {
         Column(Modifier.widthIn(max = 440.dp).fillMaxWidth().padding(horizontal = 24.dp, vertical = 28.dp)) {
+            // Signing in again from the sync banner: the cookbook is still open behind this screen.
+            if (onCancel != null) {
+                TextButton(onClick = onCancel, modifier = Modifier.align(Alignment.Start)) {
+                    Text("Back to my cookbook", color = colors.green)
+                }
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier.size(40.dp).background(colors.green, CardShape),
@@ -216,12 +222,6 @@ fun SignInScreen(viewModel: AuthViewModel, error: String?, onCancel: (() -> Unit
             } else {
                 TextButton(onClick = { changeMode(Mode.SignIn) }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
                     Text("Back to sign in", color = colors.green)
-                }
-            }
-            // Signing in again from the sync banner: the cookbook is still open behind this screen.
-            if (onCancel != null) {
-                TextButton(onClick = onCancel, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                    Text("Back to my cookbook", color = colors.green)
                 }
             }
             Spacer(Modifier.height(12.dp))
