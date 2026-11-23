@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -115,6 +116,7 @@ class FrameTest {
         rule.waitForIdle()
         val reads = api.reads
 
+        // Rotation: the process stays in the foreground, so no foreground event and no refresh.
         scenario!!.recreate()
         rule.waitUntil(10_000) { rule.onAllNodesWithTagCount("tab-home") > 0 }
 
@@ -123,6 +125,21 @@ class FrameTest {
         // Recreating is not coming back to the app: no second refresh.
         rule.waitForIdle()
         assertEquals(reads, api.reads)
+    }
+
+    @Test fun signingInAgainKeepsTheTabAndTypedText() {
+        // No session: the banner offers to sign in. Going there and back must not reset the frame.
+        launch(signedIn = false, online = false)
+        rule.onNodeWithTag("tab-recipes").performClick()
+        rule.onNodeWithTag("library-search").performTextInput("soup")
+        rule.waitUntil(5_000) { rule.onAllNodesWithTagCount("sync-banner") > 0 }
+
+        rule.onNodeWithText("Sign in").performClick()
+        rule.onNodeWithText("Welcome to your kitchen.").assertIsDisplayed()
+        rule.onNodeWithText("Back to my cookbook").performScrollTo().performClick()
+
+        rule.onNodeWithTag("tab-recipes").assertIsSelected()
+        rule.onNodeWithTag("library-search").assertTextContains("soup")
     }
 
     @Test fun problemCardKeepMineRetries() {

@@ -47,6 +47,13 @@ class SyncBannerStateTest {
         assertEquals("You’re offline.", syncBannerState(status(0, offline = true), "You’re offline.", false).error)
     }
 
+    @Test fun refreshingShowsCheckingForUpdatesOnlyWhenNothingIsUnsynced() {
+        assertEquals("Checking for updates…", syncBannerState(status(), null, false, refreshing = true).notice)
+        assertEquals("Syncing 2 changes…", syncBannerState(status(2), null, false, refreshing = true).notice)
+        assertEquals(null, syncBannerState(status(), "Boom", false, refreshing = true).notice, "an error replaces it")
+        assertEquals(null, syncBannerState(status(), null, false, refreshing = false).notice)
+    }
+
     @Test fun signInIsOfferedWhenTheSessionIsGone() {
         val withError = syncBannerState(status(), "Please sign in to open your cookbook.", true)
         assertEquals(true, withError.showSignIn)

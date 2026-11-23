@@ -28,6 +28,11 @@ interface PlatformServices {
     fun online(): Boolean
     /** Emits whenever the connection changes. */
     val onlineChanges: Flow<Boolean>
+    /**
+     * Emits when the app comes back to the foreground from the background (not on rotation or at first launch, where
+     * `open()` already reads the cookbook).
+     */
+    val foregroundEvents: Flow<Unit>
 }
 
 /** The app's long-lived objects, created once per process by the platform host. */

@@ -15,8 +15,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.cookbook.app.auth.AuthState
@@ -28,15 +28,16 @@ import app.cookbook.app.resources.ic_book_open
 import app.cookbook.app.theme.CookbookTheme
 import app.cookbook.core.Cookbook
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import org.jetbrains.compose.resources.painterResource
 
 /** The root of both apps: Android calls it from `setContent`, iOS through `MainViewController`. */
 @Composable
-fun App(container: AppContainer) = App(container.cookbook, container.platform.onlineChanges)
+fun App(container: AppContainer) = App(container.cookbook, container.platform.onlineChanges, container.platform.foregroundEvents)
 
 /** [App] on a given cookbook, so tests can run it on fakes. */
 @Composable
-internal fun App(cookbook: Cookbook, onlineChanges: Flow<Boolean>) {
+internal fun App(cookbook: Cookbook, onlineChanges: Flow<Boolean>, foregroundEvents: Flow<Unit> = emptyFlow()) {
     // Connection changes send waiting changes and update the offline state.
     LaunchedEffect(cookbook) {
         onlineChanges.collect { cookbook.connectivityChanged() }
@@ -46,21 +47,22 @@ internal fun App(cookbook: Cookbook, onlineChanges: Flow<Boolean>) {
         val auth = viewModel { AuthViewModel(cookbook) }
         val state by auth.state.collectAsStateWithLifecycle()
 
-        val app = viewModel { AppViewModel(cookbook) }
+        val app = viewModel { AppViewModel(cookbook, foregroundEvents) }
 
-        // Back in the foreground: get the latest cookbook. The view-model skips the first start (AuthViewModel's
-        // open()) and an activity recreation.
-        LifecycleEventEffect(Lifecycle.Event.ON_STOP) { app.onBackground() }
-        LifecycleEventEffect(Lifecycle.Event.ON_START) { app.onForeground() }
-
-        // Signing in again over an open cookbook keeps the cookbook (and its tab) underneath.
+        // One frame, kept composed while signing in again over it, so the tab, back stack and typed text survive.
         val open = cookbook.view.value != null
+        val signingIn = state is AuthState.SignedOut
         Box(Modifier.fillMaxSize()) {
+            if (state is AuthState.Ready || (signingIn && open)) {
+                Box(Modifier.fillMaxSize().then(if (signingIn) Modifier.clearAndSetSemantics { } else Modifier)) {
+                    AppNavHost(cookbook, app, onSignIn = auth::requestSignIn)
+                }
+            }
             when (val s = state) {
                 AuthState.Loading -> OpeningScreen()
-                AuthState.Ready -> AppNavHost(cookbook, app, onSignIn = auth::requestSignIn)
-                is AuthState.SignedOut -> {
-                    if (open) AppNavHost(cookbook, app, onSignIn = auth::requestSignIn)
+                AuthState.Ready -> {}
+                // Covers the frame and keeps touches from reaching it.
+                is AuthState.SignedOut -> Box(Modifier.fillMaxSize().pointerInput(Unit) {}) {
                     SignInScreen(auth, s.error, onCancel = if (open) auth::cancelSignIn else null)
                 }
             }

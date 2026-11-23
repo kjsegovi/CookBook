@@ -27,8 +27,9 @@ final class SignInUITests: XCTestCase {
 
     /// The signed-in frame opens on Home; the Recipes tab lists the 54 synthetic recipes.
     private func showRecipes(in app: XCUIApplication) {
-        XCTAssertTrue(app.staticTexts["Your kitchen, all together."].waitForExistence(timeout: 30), "the frame opens on Home")
-        let tab = app.staticTexts["Recipes"]
+        // Headings are exposed as plain elements; the tabs carry their test tags as identifiers.
+        XCTAssertTrue(app.otherElements["Your kitchen, all together."].waitForExistence(timeout: 30), "the frame opens on Home")
+        let tab = app.buttons["tab-recipes"]
         XCTAssertTrue(tab.waitForExistence(timeout: 10), "the bottom tab bar is there")
         tab.tap()
         XCTAssertTrue(app.staticTexts["54 recipes, ready for whatever sounds good."].waitForExistence(timeout: 10), "the 54 synthetic recipes are counted")

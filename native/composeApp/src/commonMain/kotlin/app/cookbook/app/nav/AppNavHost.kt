@@ -160,9 +160,10 @@ private fun Alerts(cookbook: Cookbook, app: AppViewModel, onSignIn: () -> Unit) 
     val lastError by app.lastError.collectAsStateWithLifecycle()
     val needsSignIn by app.needsSignIn.collectAsStateWithLifecycle()
     val actionError by app.actionError.collectAsStateWithLifecycle()
+    val refreshing by app.refreshing.collectAsStateWithLifecycle()
     val view by cookbook.view.collectAsStateWithLifecycle()
     val state = view?.state
-    if (status.problems.isEmpty() && actionError == null && lastError == null && status.pending == 0 && !needsSignIn) return
+    if (status.problems.isEmpty() && actionError == null && lastError == null && status.pending == 0 && !needsSignIn && !refreshing) return
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (state != null) for (problem in status.problems) {
             ProblemCard(
@@ -173,7 +174,7 @@ private fun Alerts(cookbook: Cookbook, app: AppViewModel, onSignIn: () -> Unit) 
             )
         }
         actionError?.let { Banner(BannerKind.Error, onDismiss = app::dismissActionError) { BannerText(it) } }
-        SyncBanner(status, lastError, needsSignIn, onSignIn)
+        SyncBanner(status, lastError, needsSignIn, refreshing, onSignIn)
     }
 }
 

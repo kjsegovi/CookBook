@@ -4,11 +4,15 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
 import app.cookbook.app.PlatformServices
 import app.cookbook.core.api.SessionStorage
 import app.cookbook.core.api.SharedPreferencesSessionStorage
 import app.cookbook.core.store.DriverFactory
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -23,7 +27,15 @@ class AndroidPlatformServices(context: Context) : PlatformServices {
     // A StateFlow is thread-safe, so this may be read from the cookbook's background threads.
     override fun online(): Boolean = changes.value
 
+    private val foreground = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    // The process lifecycle starts when the first activity starts and does not stop for a rotation, so this is a real
+    // return to the app (the first launch is also reported; nothing is open then, so it does nothing).
+    override val foregroundEvents: Flow<Unit> = foreground
+
     init {
+        ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onStart(owner: LifecycleOwner) { foreground.tryEmit(Unit) }
+        })
         connectivity.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
             override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
                 changes.value = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)

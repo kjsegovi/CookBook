@@ -165,6 +165,52 @@ class SyncEngineTest {
         assertTrue(s.store.problems("user").isEmpty())
     }
 
+    /** A recipe edit that lost to another device's edit, as a problem in [engine]. */
+    private suspend fun conflict(s: Setup): Pair<SyncEngine, app.cookbook.core.store.Problem> {
+        val engine = s.make()
+        engine.enqueue("recipe.update", buildJsonObject {
+            put("recipeId", "rice"); put("expectedUpdatedAt", engine.state.recipes[0].updatedAt); putJsonObject("changes") { put("notes", "Mine") }
+        })
+        s.server.edit("recipe.update", buildJsonObject {
+            put("recipeId", "rice"); put("expectedUpdatedAt", s.server.state.recipes[0].updatedAt); putJsonObject("changes") { put("notes", "Theirs") }
+        }, "other-device-1")
+        s.server.online = true
+        assertTrue(engine.flush())
+        return engine to engine.status.value.problems.single()
+    }
+
+    @Test fun retryWithATypeOverrideSendsThatKindOfChange() = runTest {
+        val s = setup(seedWith(Triple("recipe.save", sample(), "seed-rice-1")), online = false)
+        val (engine, problem) = conflict(s)
+        val copy = assertNotNull(copyOfMine(problem, engine.state, "rice-copy"))
+        assertNotNull(engine.retry(problem.item.id, copy, "recipe.save"))
+        assertEquals("recipe.save", s.store.outbox("user").single().type)
+        assertTrue(engine.flush())
+        assertEquals(setOf("rice", "rice-copy"), s.server.state.recipes.map { it.id }.toSet())
+        assertEquals("Theirs", s.server.state.recipes.first { it.id == "rice" }.notes, "nothing was overwritten")
+        assertEquals(0, engine.status.value.problems.size)
+    }
+
+    @Test fun retryWithoutATypeKeepsTheProblemsType() = runTest {
+        val s = setup(seedWith(Triple("recipe.save", sample(), "seed-rice-1")), online = false)
+        val (engine, problem) = conflict(s)
+        engine.refresh() // the latest version, as after a pull
+        assertNotNull(engine.retry(problem.item.id, keepMine(problem, engine.state), null))
+        assertEquals("recipe.update", s.store.outbox("user").single().type)
+        assertTrue(engine.flush())
+        assertEquals("Mine", s.server.state.recipes[0].notes)
+    }
+
+    @Test fun aRetryThatCannotBeQueuedLeavesTheProblemInPlace() = runTest {
+        val s = setup(seedWith(Triple("recipe.save", sample(), "seed-rice-1")), online = false)
+        val (engine, problem) = conflict(s)
+        // A recipe.update without changes is invalid, so enqueue throws before anything changes.
+        assertFailsWith<DomainError> { engine.retry(problem.item.id, buildJsonObject { put("recipeId", "rice") }) }
+        assertEquals(listOf(problem), engine.status.value.problems)
+        assertEquals(listOf(problem), s.store.problems("user"))
+        assertEquals(0, engine.pending)
+    }
+
     @Test fun rapidCheckmarkTapsKeepOnlyTheLatestUnsentChoice() = runTest {
         val seed = seedWith(Triple("shopping.save", buildJsonObject { put("id", "lemons"); put("name", "lemons"); put("amount", 2); put("unit", "") }, "seed-lemons-1"))
         val s = setup(seed, online = false)

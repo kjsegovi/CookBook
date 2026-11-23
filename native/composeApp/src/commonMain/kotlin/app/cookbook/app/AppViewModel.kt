@@ -9,25 +9,24 @@ import app.cookbook.core.sync.SyncStatus
 import app.cookbook.core.sync.copyOfMine
 import app.cookbook.core.sync.keepMine
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlin.time.TimeSource
 
 /** Shown when a retried change is refused for a reason without a message (the website's own text). */
 private const val STILL_CANT_SAVE = "This change still can’t be saved."
 
-/** Stopped and started again within this time is the screen being recreated (rotation), not coming back to the app. */
-private const val RECREATION_MS = 2_000L
-
 /**
  * What the app frame does on behalf of the cookbook: refreshing, and resolving rejected changes. It lives as long as the
  * activity's view-model store, so a rotation neither repeats the foreground refresh nor loses a refresh in progress.
+ * [foreground] is the host's process-foreground signal (see `PlatformServices.foregroundEvents`).
  */
 class AppViewModel(
     private val cookbook: Cookbook,
-    private val elapsedMs: () -> Long = TimeSource.Monotonic.markNow().let { start -> { start.elapsedNow().inWholeMilliseconds } },
+    foreground: Flow<Unit> = emptyFlow(),
 ) : ViewModel() {
     val status: StateFlow<SyncStatus> get() = cookbook.status
     val lastError: StateFlow<String?> get() = cookbook.lastError
@@ -37,13 +36,18 @@ class AppViewModel(
     /** Why a "Keep mine" or "Save mine as a copy" was refused, until dismissed. */
     val actionError: StateFlow<String?> = _actionError.asStateFlow()
 
-    private var refreshing = false
-    private var stoppedAt: Long? = null
+    private val _refreshing = MutableStateFlow(false)
+    /** A refresh is in flight ("Checking for updates…"). */
+    val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
+
+    init {
+        viewModelScope.launch { foreground.collect { onForeground() } }
+    }
 
     /** The refresh button. A failed refresh is shown through [lastError]; the saved copy stays open. */
     fun refresh() {
-        if (refreshing) return
-        refreshing = true
+        if (_refreshing.value) return
+        _refreshing.value = true
         viewModelScope.launch {
             try {
                 cookbook.refresh()
@@ -52,25 +56,17 @@ class AppViewModel(
             } catch (e: Exception) {
                 // Reported through status and lastError.
             } finally {
-                refreshing = false
+                _refreshing.value = false
             }
         }
     }
 
-    /** The screen went to the background (Android `ON_STOP`). */
-    fun onBackground() {
-        stoppedAt = elapsedMs()
-    }
-
     /**
-     * The app came to the foreground: get the latest cookbook. The first start is `AuthViewModel`'s `open()`, and a stop
-     * that ended at once was only the activity being recreated, so neither refreshes again.
+     * The app came back to the foreground: get the latest cookbook. Nothing before the cookbook is open, because
+     * `AuthViewModel`'s `open()` reads it then.
      */
     fun onForeground() {
         if (cookbook.view.value == null) return
-        val stopped = stoppedAt ?: return
-        if (elapsedMs() - stopped < RECREATION_MS) return
-        stoppedAt = null
         refresh()
     }
 
