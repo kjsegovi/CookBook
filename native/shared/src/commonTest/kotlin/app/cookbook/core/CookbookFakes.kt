@@ -125,8 +125,12 @@ internal class FakeApi(val server: FakeServer, private val session: FakeSession?
 
     /** Photos the server keeps, by id: (type, photo, thumbnail). */
     val photos = mutableMapOf<String, Triple<String, ByteArray, ByteArray?>>()
+    /** Uploads fail with this status (a server error) while set. */
+    var uploadFailure: Int? = null
     override suspend fun uploadPhoto(id: String, photo: ByteArray, photoType: String, thumbnail: ByteArray?): String {
-        check(); calls += "upload:$id"
+        check()
+        uploadFailure?.let { throw SyncFailure("Your photo could not be uploaded. Please try again.", it) }
+        calls += "upload:$id"
         // Uploading the same id again is a success, as on the server.
         photos.getOrPut(id) { Triple(photoType, photo, thumbnail) }
         val extension = when (photoType) { "image/png" -> "png"; "image/jpeg" -> "jpg"; else -> "webp" }
@@ -173,6 +177,7 @@ internal class MemoryPhotoFiles : PhotoFiles {
     override suspend fun write(name: String, bytes: ByteArray): String { files[name] = bytes.copyOf(); return name }
     override suspend fun read(path: String): ByteArray? = files[path]?.copyOf()
     override suspend fun delete(path: String) { files.remove(path) }
+    override suspend fun clear(prefix: String) { files.keys.removeAll { it.startsWith(prefix) } }
 }
 
 /** The first bytes of a WebP file (enough for the server's format check). */

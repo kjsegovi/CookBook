@@ -119,4 +119,5 @@ internal class MemoryPhotoFiles : PhotoFiles {
     override suspend fun write(name: String, bytes: ByteArray): String { files[name] = bytes.copyOf(); return name }
     override suspend fun read(path: String): ByteArray? = files[path]?.copyOf()
     override suspend fun delete(path: String) { files.remove(path) }
+    override suspend fun clear(prefix: String) { files.keys.removeAll { it.startsWith(prefix) } }
 }

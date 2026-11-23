@@ -36,6 +36,7 @@ import coil3.SingletonImageLoader
 import coil3.compose.LocalPlatformContext
 import coil3.compose.setSingletonImageLoaderFactory
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.emptyFlow
 import org.jetbrains.compose.resources.painterResource
 
@@ -44,7 +45,11 @@ import org.jetbrains.compose.resources.painterResource
 fun App(container: AppContainer) {
     // One photo image loader for the process, so its memory cache survives a rotation.
     setSingletonImageLoaderFactory { context -> photoImageLoader(context, container.photos) }
-    CompositionLocalProvider(LocalPhotoLoader provides SingletonImageLoader.get(LocalPlatformContext.current)) {
+    val loader = SingletonImageLoader.get(LocalPlatformContext.current)
+    // Signing out (or switching accounts) clears the photo files; the decoded photos in memory go with them.
+    // PhotoRepository keeps no photo bytes in memory, only the disk cache the cookbook clears.
+    LaunchedEffect(loader) { container.cookbook.account.drop(1).collect { loader.memoryCache?.clear() } }
+    CompositionLocalProvider(LocalPhotoLoader provides loader) {
         App(container.cookbook, container.platform.onlineChanges, container.platform.foregroundEvents)
     }
 }

@@ -11,6 +11,7 @@ import app.cookbook.core.domain.Recipe
 import app.cookbook.core.domain.blankRecipe
 import app.cookbook.core.domain.parseHttpUrl
 import app.cookbook.core.json.CookbookJson
+import app.cookbook.core.photos.PHOTO_CACHE
 import app.cookbook.core.photos.PhotoFiles
 import app.cookbook.core.photos.photoCacheName
 import app.cookbook.core.store.LocalStore
@@ -506,6 +507,14 @@ class Cookbook(
         try { session.signOut() } catch (e: CancellationException) { throw e } catch (e: Exception) { /* forgotten locally regardless */ }
         uploads.forEach { forget(it) }
         account?.let { store.clearAccount(it) }
+        // The household's photos leave with it, as the website's clearPhotoCache.
+        try {
+            photoFiles?.clear(PHOTO_CACHE)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Left for the next sign-out to remove.
+        }
         store.setLastAccount(null)
         _account.value = null
         unreachable = false

@@ -28,6 +28,18 @@ class OkioPhotoFilesTest {
         assertNull(files.read("cache/full/missing"))
     }
 
+    @Test fun clearRemovesAFolder() = runTest {
+        val files = OkioPhotoFiles(root.toOkioPath() / "photos", FileSystem.SYSTEM)
+        files.write("cache/full/a", byteArrayOf(1))
+        files.write("cache/thumbnail/b", byteArrayOf(2))
+        files.write("uploads/c.webp", byteArrayOf(3))
+        files.clear("cache/")
+        assertNull(files.read("cache/full/a"))
+        assertNull(files.read("cache/thumbnail/b"))
+        assertContentEquals(byteArrayOf(3), files.read("uploads/c.webp"))
+        files.clear("cache/")  // nothing left to clear
+    }
+
     @Test fun namesStayInsideTheFolder() = runTest {
         val files = OkioPhotoFiles(root.toOkioPath() / "photos", FileSystem.SYSTEM)
         assertFailsWith<IllegalArgumentException> { files.write("../outside", byteArrayOf(1)) }

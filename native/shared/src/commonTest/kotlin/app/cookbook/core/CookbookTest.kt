@@ -342,15 +342,49 @@ class CookbookTest {
         val w = World(this)
         w.cookbook.open()
         w.goOffline()
-        w.cookbook.addPhoto(WEBP, "image/webp", WEBP_THUMB)
+        val reference = w.cookbook.addPhoto(WEBP, "image/webp", WEBP_THUMB)
+        w.files.write(photoCacheName("https://images.example.test/soup.jpg", "web"), WEBP)
+        val before = w.files.files.keys.toSet()
         // A photo waiting to upload is an unsynced change.
         assertFalse(w.cookbook.signOut())
         assertEquals("user", w.session.userId.value, "nothing happened")
         assertEquals(1, w.store.pendingUploads("user").size)
-        assertTrue(w.files.files.keys.any { it.startsWith("uploads/") })
+        assertEquals(before, w.files.files.keys, "every file kept")
+        assertContentEquals(WEBP, w.files.read(photoCacheName(reference, "full")))
         assertTrue(w.cookbook.signOut(force = true))
         assertNull(w.session.userId.value)
         assertEquals(emptyList(), w.store.pendingUploads("user"))
-        assertTrue(w.files.files.keys.none { it.startsWith("uploads/") })
+        assertEquals(emptySet(), w.files.files.keys, "no queued copies and no cached photos are left")
+    }
+
+    @Test fun signingOutClearsThePhotoCache() = runTest {
+        val w = World(this)
+        w.cookbook.open()
+        val reference = w.cookbook.addPhoto(WEBP, "image/webp", WEBP_THUMB)
+        assertTrue(w.files.files.keys.any { it.startsWith("cache/") })
+        assertTrue(w.cookbook.signOut())
+        assertNull(w.files.read(photoCacheName(reference, "thumbnail")))
+        assertTrue(w.files.files.keys.none { it.startsWith("cache/") })
+    }
+
+    @Test fun aServerErrorUploadingKeepsThePhotoAndTheChangeForLater() = runTest {
+        val w = World(this)
+        w.cookbook.open()
+        w.goOffline()
+        val reference = w.cookbook.addPhoto(WEBP, "image/webp", null)
+        w.cookbook.save("recipe.save", sample(mapOf("image" to JsonPrimitive(reference)))).getOrThrow()
+        w.api.uploadFailure = 503
+        w.goOnline()
+        assertFalse(w.cookbook.flush())
+        assertEquals(1, w.store.outbox("user").size)
+        assertEquals(1, w.store.pendingUploads("user").size)
+        assertEquals(emptyList(), w.cookbook.status.value.problems)
+        assertTrue(w.files.files.keys.any { it.startsWith("uploads/") })
+        // The next pass sends both.
+        w.api.uploadFailure = null
+        w.cookbook.connectivityChanged()
+        assertTrue(w.cookbook.flush())
+        assertEquals(listOf("upload:${idOf(reference)}", "command:recipe.save"), w.api.calls.drop(1))
+        assertEquals(emptyList(), w.store.pendingUploads("user"))
     }
 }

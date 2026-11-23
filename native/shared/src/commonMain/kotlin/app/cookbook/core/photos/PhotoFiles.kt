@@ -22,13 +22,18 @@ interface PhotoFiles {
     suspend fun read(path: String): ByteArray?
     /** Removes the file; nothing happens when there is none. */
     suspend fun delete(path: String)
+    /** Removes every file whose path starts with [prefix], a folder such as `cache/`. */
+    suspend fun clear(prefix: String)
 }
+
+/** The display cache's folder; every cached photo, private or from the web, is inside it. */
+const val PHOTO_CACHE = "cache/"
 
 /**
  * The display cache's file for a photo [reference] (a `photo:` reference or a web address) in [variant]
  * ("thumbnail" or "full"). Hashed, so every reference makes a safe file name.
  */
-fun photoCacheName(reference: String, variant: String): String = "cache/$variant/" + reference.encodeUtf8().sha256().hex()
+fun photoCacheName(reference: String, variant: String): String = PHOTO_CACHE + "$variant/" + reference.encodeUtf8().sha256().hex()
 
 /** [PhotoFiles] in the folder [root] of [fileSystem]; a file is replaced in one step, so a reader never sees half of it. */
 internal class OkioPhotoFiles(
@@ -36,6 +41,11 @@ internal class OkioPhotoFiles(
     private val fileSystem: FileSystem,
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) : PhotoFiles {
+    override suspend fun clear(prefix: String) {
+        val folder = resolve(prefix.trimEnd('/'))
+        withContext(io) { fileSystem.deleteRecursively(folder, mustExist = false) }
+    }
+
     private fun resolve(path: String): Path {
         val parts = path.split('/')
         require(path.isNotEmpty() && !path.startsWith("/") && parts.none { it.isEmpty() || it == "." || it == ".." }) {
