@@ -12,7 +12,6 @@ import app.cookbook.core.store.Snapshot
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -47,7 +46,7 @@ class LibraryViewModelTest {
 
     @AfterTest fun tearDown() = Dispatchers.resetMain()
 
-    private fun titles(list: List<app.cookbook.core.domain.Recipe>) = list.map { it.title }
+    private fun titles(list: List<app.cookbook.core.domain.Recipe>?) = list!!.map { it.title }
 
     @Test fun resultsFollowTheFilters() = runTest {
         val w = world()
@@ -60,6 +59,16 @@ class LibraryViewModelTest {
         assertEquals(listOf("Lemon soup", "Toast"), titles(vm.results.value))
     }
 
+    @Test fun noResultIsPublishedUntilTheFirstSearchHasRun() = runTest {
+        val w = world()
+        val vm = w.vm()
+        backgroundScope.launch { vm.results.collect {} }
+        // Before anything is computed the result is "not known yet", never an empty list.
+        assertEquals(null, vm.results.value)
+        advanceUntilIdle()
+        assertEquals(2, vm.results.value!!.size)
+    }
+
     @Test fun theQueryIsDebouncedByTwoHundredMilliseconds() = runTest {
         val w = world()
         val vm = w.vm()
@@ -67,7 +76,7 @@ class LibraryViewModelTest {
         advanceUntilIdle()
         vm.update { it.copy(query = "lemon") }
         advanceTimeBy(150); runCurrent()
-        assertEquals(2, vm.results.value.size, "still the old results before the pause")
+        assertEquals(2, vm.results.value!!.size, "still the old results before the pause")
         advanceTimeBy(60); runCurrent()
         assertEquals(listOf("Lemon soup"), titles(vm.results.value))
         // Other filters apply at once.

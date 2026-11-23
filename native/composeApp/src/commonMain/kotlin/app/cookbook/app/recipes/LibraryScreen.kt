@@ -54,6 +54,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
@@ -80,6 +81,15 @@ import app.cookbook.core.domain.inventoryIndex
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.painterResource
+
+/** Two columns on phones (under 600 dp), as many 160 dp cells as fit on tablets. */
+internal val RecipeColumns = object : GridCells {
+    override fun Density.calculateCrossAxisCellSizes(availableSize: Int, spacing: Int): List<Int> {
+        val count = if (availableSize < 600.dp.roundToPx()) 2 else maxOf(2, (availableSize + spacing) / (160.dp.roundToPx() + spacing))
+        val cell = (availableSize - spacing * (count - 1)) / count
+        return List(count) { cell }
+    }
+}
 
 /** The website shows its recipes 24 at a time. */
 private const val PAGE = 24
@@ -111,7 +121,7 @@ fun LibraryScreen(
 private fun LibraryContent(
     state: State,
     filters: LibraryFilters,
-    results: List<Recipe>,
+    results: List<Recipe>?,
     update: ((LibraryFilters) -> LibraryFilters) -> Unit,
     onFavorite: (Recipe) -> Unit,
     onOpenRecipe: (String) -> Unit,
@@ -123,7 +133,8 @@ private fun LibraryContent(
     var query by rememberSaveable { mutableStateOf(filters.query) }
     var sheet by rememberSaveable { mutableStateOf(false) }
     var visible by rememberSaveable(filters) { mutableIntStateOf(PAGE) }
-    val shown = results.take(visible)
+    // Null while the first search runs: show neither a count nor the empty state.
+    val shown = results.orEmpty().take(visible)
     val ready by produceState(emptySet<String>(), shown, state.pantry, state.ingredients, state.settings.servings) {
         // Pantry availability for the cards on screen, off the main thread.
         value = withContext(Dispatchers.Default) {
@@ -133,7 +144,7 @@ private fun LibraryContent(
     }
 
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(160.dp),
+        columns = RecipeColumns,
         modifier = Modifier.fillMaxSize().background(colors.paper).testTag("library"),
         contentPadding = PaddingValues(16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -164,14 +175,14 @@ private fun LibraryContent(
                     }
                     SortMenu(filters.sort) { sort -> update { it.copy(sort = sort) } }
                 }
-                Text(
+                if (results != null) Text(
                     "${results.size} ${if (results.size == 1) "recipe" else "recipes"}${if (filters.tags.isNotEmpty()) " · all listed tags must match" else ""}",
                     style = MaterialTheme.typography.bodySmall, color = colors.muted,
                     modifier = Modifier.testTag("library-count"),
                 )
             }
         }
-        if (results.isEmpty()) fullWidth("empty") {
+        if (results != null && results.isEmpty()) fullWidth("empty") {
             EmptyState(
                 if (state.recipes.isEmpty()) "Your collection starts here" else "Nothing quite matches",
                 if (state.recipes.isEmpty()) "Save a recipe link, or add one of your own." else "Try another search or clear a filter.",
@@ -181,7 +192,7 @@ private fun LibraryContent(
         items(shown, key = { it.id }) { recipe ->
             RecipeCard(recipe, recipe.id in ready, onOpen = { onOpenRecipe(recipe.id) }, onFavorite = { onFavorite(recipe) })
         }
-        if (results.size > visible) fullWidth("more") {
+        if (results != null && results.size > visible) fullWidth("more") {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 OutlinedButton(onClick = { visible += PAGE }, border = BorderStroke(1.dp, colors.line)) {
                     Text("Show ${minOf(PAGE, results.size - visible)} more recipes", color = colors.greenDark)
@@ -190,7 +201,7 @@ private fun LibraryContent(
         }
     }
 
-    if (sheet) FiltersSheet(state, filters, results.size, update, onDismiss = { sheet = false })
+    if (sheet) FiltersSheet(state, filters, results?.size ?: 0, update, onDismiss = { sheet = false })
 }
 
 private fun LazyGridScope.fullWidth(key: String, content: @Composable () -> Unit) =

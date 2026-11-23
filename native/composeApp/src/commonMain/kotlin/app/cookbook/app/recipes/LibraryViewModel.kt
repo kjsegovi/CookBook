@@ -19,7 +19,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -60,9 +59,10 @@ class LibraryViewModel(
         }
     }
 
-    val results: StateFlow<List<Recipe>> = combine(cookbook.view.map { it?.state }.distinctUntilChanged(), settled) { state, f ->
+    /** `null` until the first result has been computed, so the screen never shows a false "no recipes". */
+    val results: StateFlow<List<Recipe>?> = combine(cookbook.view.map { it?.state }.distinctUntilChanged(), settled) { state, f ->
         if (state == null) emptyList() else filterRecipes(state, f)
-    }.flowOn(compute).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }.flowOn(compute).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** The heart on a card; the same payload as the website, guarded by the version the card showed. */
     fun favorite(recipe: Recipe) {
