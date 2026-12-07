@@ -112,7 +112,10 @@ export function createHandler(admin: SupabaseClient, allowedOrigins: string[], r
                 return respond(json({ url: data.signedUrl }));
             }
             if (path === 'mcp' && request.method === 'POST') {
-                return respond(await handleMcp(request, store, { rehost: link => rehostImage(admin, householdId, link) }));
+                return respond(await handleMcp(request, store, {
+                    rehost: link => rehostImage(admin, householdId, link),
+                    addRecommendations: async (picks, state) => (await recommendations()).addRecommendations(admin, householdId, state, picks),
+                }));
             }
             if (path === 'mcp') return respond(new Response(null, { status: 405, headers: { Allow: 'POST' } }));
             throw new DomainError('This action is not available.', 404);

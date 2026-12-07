@@ -63,3 +63,40 @@ test('imageUrl is copied into storage when possible and linked otherwise', async
     assert.equal(linked.result.structuredContent.recipe.image, 'https://img.example.test/a.avif');
     assert.match(linked.result.structuredContent.warnings[0], /not supported.*original photo link was kept/);
 });
+
+test('add_recommendations puts checked https picks on the shared shelf', async () => {
+    const f = fixture();
+    const tools = (await rpc(f, 'tools/list')).data.result.tools;
+    const tool = tools.find(t => t.name === 'add_recommendations');
+    assert.ok(tool); assert.equal(tool.inputSchema.properties.recommendations.maxItems, 10); assert.equal(tool.annotations.readOnlyHint, false);
+    await rpc(f, 'tools/call', { name: 'save_recipe', arguments: { recipe: { ...sample(), sourceUrl: 'https://www.example.com/rice/' }, operationId: crypto.randomUUID() } });
+    const call = recommendations => rpc(f, 'tools/call', { name: 'add_recommendations', arguments: { recommendations } });
+    const { data } = await call([
+        { url: 'https://www.tiktok.com/@cook/video/7300000000000000000?is_from_webapp=1', title: 'Crispy rice salad', source: 'tiktok', reason: 'Like your favorite Rice', image: 'https://p16.tiktokcdn.example.com/a.jpg' },
+        { url: 'https://youtu.be/abcdefghijk?si=share', title: 'Weeknight dal', source: 'site', reason: 'Seasonal pick' },
+        { url: 'https://youtube.com/watch?v=abcdefghijk', title: 'Same dal again' },
+        { url: 'http://example.com/plain', title: 'Plain' },
+        { url: 'https://10.0.0.5/x', title: 'Private' },
+        { url: 'https://example.com/rice', title: 'Already saved' },
+        { url: 'https://example.org/no-title', title: '   ' },
+    ]);
+    assert.equal(data.result.isError, undefined, JSON.stringify(data));
+    const result = data.result.structuredContent;
+    assert.equal(result.added, 2);
+    assert.deepEqual(result.skipped.map(s => s.reason), ['This link is listed twice.', 'Use a public https link.', 'Use a public https link.', 'This recipe is already in CookBook.', 'Add a title.']);
+    const shelf = (await f.send('recommendations', { token: 'valid-second' })).data.recommendations;
+    assert.deepEqual(shelf.map(r => [r.source, r.url]).sort(), [['tiktok', 'https://www.tiktok.com/@cook/video/7300000000000000000?is_from_webapp=1'], ['youtube', 'https://www.youtube.com/watch?v=abcdefghijk']]);
+    assert.equal(shelf.find(r => r.source === 'youtube').reason, 'Seasonal pick');
+    assert.equal(f.row.revision, 1, 'picks never touch the recipe library');
+    const again = (await call([{ url: 'https://www.youtube.com/watch?v=abcdefghijk', title: 'Dal' }])).data.result.structuredContent;
+    assert.equal(again.added, 0); assert.equal(again.alreadyKnown, 1);
+    const tooMany = (await call(Array.from({ length: 11 }, (_, i) => ({ url: 'https://example.com/r' + i, title: 'R' + i })))).data.result;
+    assert.equal(tooMany.isError, true); assert.match(tooMany.content[0].text, /up to 10/);
+    assert.equal((await call([])).data.result.isError, true);
+});
+
+test('add_recommendations reports when the shelf is unavailable', async () => {
+    const f = fixture(), store = householdStore(f.admin, householdId);
+    const response = await handleMcp(new Request('https://backend.example.test/cookbook/mcp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'add_recommendations', arguments: { recommendations: [{ url: 'https://example.com/a', title: 'A' }] } } }) }), store, { rehost: async () => ({ reference: null }) }).then(r => r.json());
+    assert.equal(response.result.isError, true); assert.match(response.result.content[0].text, /not available/);
+});
