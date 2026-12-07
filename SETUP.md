@@ -147,6 +147,50 @@ The server negotiates MCP protocol versions 2025-03-26 through 2026-07-28 and of
 - **If sign-in fails because the client cannot register itself**, enable dynamic client registration under **Authentication → OAuth Server**, or register a public client for that client's redirect URI as described above. Whether each Claude client completes Supabase's OAuth flow still needs a live check.
 - **Fallback that always works on a Mac:** the stdio bridge `scripts/cookbook-mcp.mjs` keeps a refresh token in the Keychain (setup steps at the top of that file): `claude mcp add cookbook -e COOKBOOK_ANON_KEY=<publishable key> -- node /path/to/CookBook/scripts/cookbook-mcp.mjs`. In Claude Desktop, add the same command under `mcpServers` in its config file.
 
+## Recommended for you
+
+The home page shows up to eight suggestions above **Recently added**. Picks from your own library (want-to-try recipes you haven't cooked or planned, favorites and 4–5 star recipes not made in 30+ days, recipes your pantry mostly covers, and recipes like a favorite) are worked out on the device and need no setup. They work offline and change daily.
+
+Picks from outside the library (YouTube, recipe-site feeds, and links a connected assistant adds) need the database migration and the updated function:
+
+```sh
+npx supabase db push                  # applies 20261207000000_recommendations.sql
+npx supabase functions deploy cookbook
+```
+
+Both logins see the same picks. **Save as draft** imports the link through the usual import flow; **Not for us** hides it for the household, and that link is never suggested again. The table is readable only through the Edge Function after it verifies the signed-in account; browser roles have no access.
+
+- **YouTube (optional):** create a YouTube Data API v3 key in Google Cloud (restrict it to that API), then `npx supabase secrets set YOUTUBE_API_KEY=...`. Each refresh runs at most three `search.list` queries (3 results each, `safeSearch=strict`), built from a favorite, a category and the season, and YouTube is searched at most about once a day per cookbook. The free quota allows about 100 searches a day, so this uses a few percent of it.
+- **Recipe-site feeds (optional):** in **Kitchen settings**, list up to 10 RSS or Atom feed addresses (https only, one per line), for example a food blog's `/feed/`. Each refresh reads the newest items through the importer's public-website checks (private addresses, redirects, size and time limits).
+- **TikTok and anything else:** TikTok has no search API for individual developers. Ask a connected assistant to suggest recipes; it adds them with the MCP tool `add_recommendations` (up to 10 https links at a time).
+
+The website asks for new picks when it opens, at most every 12 hours per device; the server refreshes at most once every six hours per cookbook, whoever asks. Nothing else is required.
+
+### Optional: refresh daily on a schedule
+
+To refresh even when nobody opens the app, schedule a daily call with a server-only secret. Generate a long random value (for example `openssl rand -hex 32`) and give it to the function:
+
+```sh
+npx supabase secrets set RECOMMENDATIONS_CRON_SECRET=YOUR_LONG_RANDOM_SECRET
+npx supabase functions deploy cookbook
+```
+
+Enable the **pg_cron** and **pg_net** extensions (Database → Extensions), then run once in the SQL editor, replacing the placeholders:
+
+```sql
+select vault.create_secret('YOUR_LONG_RANDOM_SECRET', 'recommendations_cron_secret');
+select cron.schedule('cookbook-recommendations', '15 13 * * *', $$
+  select net.http_post(
+    url := 'https://YOUR_PROJECT_REF.supabase.co/functions/v1/cookbook/recommendations/refresh',
+    headers := jsonb_build_object('content-type', 'application/json', 'x-cookbook-cron',
+      (select decrypted_secret from vault.decrypted_secrets where name = 'recommendations_cron_secret')),
+    body := '{}'::jsonb,
+    timeout_milliseconds := 60000);
+$$);
+```
+
+The secret must be at least 32 characters; without `RECOMMENDATIONS_CRON_SECRET` the scheduled route is refused. To stop it: `select cron.unschedule('cookbook-recommendations');`.
+
 ## Release order for rebase sync
 
 `supabase/migrations/20261121000000_rebase_sync.sql` stops saves failing when anything else in the cookbook changed. Deploy in this order: `npx supabase db push`, then `npx supabase functions deploy cookbook`, then the website. Function signatures are unchanged, so tabs that are already open keep working during the rollout.

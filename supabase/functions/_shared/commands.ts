@@ -1,7 +1,7 @@
 import { recipeChangesSchema } from './recipe-schema.ts';
 import { acknowledgeRemindersSync, applyRemindersSync } from './reminders-domain.ts';
 import { stableJson } from './state-patch.ts';
-import { autoLeftovers, canonical, clean, convert, DomainError, generatedShopping, normalizeRecipe, positive, reserved, shiftDate, validDate, weekEnd, type State, type PantryItem, type PlanEntry, type PreparedBatch, type ShoppingItem, type ImportDraft, type Recipe, type Menu, type MenuItem } from './domain.ts';
+import { autoLeftovers, canonical, clean, convert, DomainError, generatedShopping, normalizeRecipe, positive, recommendationFeeds, reserved, shiftDate, validDate, weekEnd, type State, type PantryItem, type PlanEntry, type PreparedBatch, type ShoppingItem, type ImportDraft, type Recipe, type Menu, type MenuItem } from './domain.ts';
 
 // Compares a record with the JSON a form captured, ignoring key order (database
 // and browser copies of the same record can list keys differently).
@@ -413,6 +413,10 @@ export function applyCommand(original: State, type: string, p: any, operationId:
                 if (aisles.length > 60) throw new DomainError('Enter up to 60 aisles.');
                 s.settings.aisles = aisles.length ? aisles : undefined;
                 if (!s.settings.aisles) delete s.settings.aisles;
+            }
+            if (p.recommendationFeeds !== undefined) {
+                const feeds = recommendationFeeds(p.recommendationFeeds);
+                if (feeds.length) s.settings.recommendationFeeds = feeds; else delete s.settings.recommendationFeeds;
             }
             break;
         }

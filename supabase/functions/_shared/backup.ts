@@ -17,7 +17,7 @@ const stateSchema = z.object({
     menus: z.array(z.object({ id, name: text(200).min(1), description: text(2000), items: z.array(z.object({ recipeId: id, day: z.number().int().min(1).max(31), slot: z.enum(['Breakfast','Lunch','Dinner','Snack']) }).strict()).max(200), createdAt: text(40), updatedAt: text(40) }).strict()).max(500).default([]),
     movements: z.array(z.object({ id, name: text(200), amount: z.number().finite().min(-1000000).max(1000000).nullable(), unit: text(40), reason: text(500), at: text(40) }).strict()).max(20000),
     operations: z.array(id).max(50000),
-    settings: z.object({ categories: z.array(text(80).min(1)).min(1).max(100), servings: amount.positive(), weekStartsOn: z.union([z.literal(0), z.literal(1)]), autoLeftovers: z.boolean().default(true), aisles: z.array(text(100).min(1)).max(60).optional() }).strict(),
+    settings: z.object({ categories: z.array(text(80).min(1)).min(1).max(100), servings: amount.positive(), weekStartsOn: z.union([z.literal(0), z.literal(1)]), autoLeftovers: z.boolean().default(true), aisles: z.array(text(100).min(1)).max(60).optional(), recommendationFeeds: z.array(text(2000).regex(/^https:\/\//)).max(10).optional() }).strict(),
 }).strict();
 export function readBackup(input: unknown): State {
     const envelope = z.object({ format: z.literal('cookbook-household-v1'), state: stateSchema }).passthrough().safeParse(input);
