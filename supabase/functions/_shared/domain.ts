@@ -162,7 +162,7 @@ const UNIT: Record<string, [
     string,
     number,
     string
-]> = { g: ['mass', 1, 'g'], gram: ['mass', 1, 'g'], grams: ['mass', 1, 'g'], kg: ['mass', 1000, 'g'], kilogram: ['mass', 1000, 'g'], kilograms: ['mass', 1000, 'g'], oz: ['mass', 28.349523125, 'g'], ounce: ['mass', 28.349523125, 'g'], ounces: ['mass', 28.349523125, 'g'], lb: ['mass', 453.59237, 'g'], lbs: ['mass', 453.59237, 'g'], pound: ['mass', 453.59237, 'g'], pounds: ['mass', 453.59237, 'g'], ml: ['volume', 1, 'ml'], milliliter: ['volume', 1, 'ml'], milliliters: ['volume', 1, 'ml'], l: ['volume', 1000, 'ml'], liter: ['volume', 1000, 'ml'], liters: ['volume', 1000, 'ml'], tsp: ['volume', 4.92892159375, 'ml'], teaspoon: ['volume', 4.92892159375, 'ml'], teaspoons: ['volume', 4.92892159375, 'ml'], tbsp: ['volume', 14.78676478125, 'ml'], tablespoon: ['volume', 14.78676478125, 'ml'], tablespoons: ['volume', 14.78676478125, 'ml'], cup: ['volume', 236.5882365, 'ml'], cups: ['volume', 236.5882365, 'ml'], 'fl oz': ['volume', 29.5735295625, 'ml'], '': ['count', 1, ''], each: ['count', 1, ''], piece: ['count', 1, ''], pieces: ['count', 1, ''] };
+]> = { g: ['mass', 1, 'g'], gram: ['mass', 1, 'g'], grams: ['mass', 1, 'g'], kg: ['mass', 1000, 'g'], kilogram: ['mass', 1000, 'g'], kilograms: ['mass', 1000, 'g'], oz: ['mass', 28.349523125, 'g'], ounce: ['mass', 28.349523125, 'g'], ounces: ['mass', 28.349523125, 'g'], lb: ['mass', 453.59237, 'g'], lbs: ['mass', 453.59237, 'g'], pound: ['mass', 453.59237, 'g'], pounds: ['mass', 453.59237, 'g'], ml: ['volume', 1, 'ml'], milliliter: ['volume', 1, 'ml'], milliliters: ['volume', 1, 'ml'], l: ['volume', 1000, 'ml'], liter: ['volume', 1000, 'ml'], liters: ['volume', 1000, 'ml'], tsp: ['volume', 4.92892159375, 'ml'], teaspoon: ['volume', 4.92892159375, 'ml'], teaspoons: ['volume', 4.92892159375, 'ml'], tbsp: ['volume', 14.78676478125, 'ml'], tablespoon: ['volume', 14.78676478125, 'ml'], tablespoons: ['volume', 14.78676478125, 'ml'], tbs: ['volume', 14.78676478125, 'ml'], tbl: ['volume', 14.78676478125, 'ml'], tbls: ['volume', 14.78676478125, 'ml'], tbsps: ['volume', 14.78676478125, 'ml'], tsps: ['volume', 4.92892159375, 'ml'], cup: ['volume', 236.5882365, 'ml'], cups: ['volume', 236.5882365, 'ml'], 'fl oz': ['volume', 29.5735295625, 'ml'], '': ['count', 1, ''], each: ['count', 1, ''], piece: ['count', 1, ''], pieces: ['count', 1, ''] };
 export function unitInfo(unit: string): [
     string,
     number,
@@ -173,25 +173,90 @@ export function convert(amount: number, from: string, to: string) { const a = un
 export function formatAmount(n: number | null, unit = '') { if (n === null)
     return unit ? 'On hand · ' + unit : 'On hand'; const rounded = Math.round(n * 100) / 100; return `${rounded}${unit ? ' ' + unit : ''}`; }
 export function canonical(state: State, name: string) { const n = name.toLowerCase().trim().replace(/\s+/g, ' '); const match = state.ingredients.find(i => i.name.toLowerCase() === n || i.aliases.some(a => a.toLowerCase() === n)); return match?.id ?? n; }
+// Ingredient line parsing. Amount (number, fraction, mixed number or range), then an
+// optional unit, then the name. Alternate measures ("600g/ 1.2lb", "3 tbsp (65ml)"),
+// parenthetical asides and a trailing preparation (", finely chopped") go to the note
+// so the name stays usable for pantry and shopping matching.
+const FRACTION_CHARS = '¼½¾⅓⅔⅛⅜⅝⅞';
+const QUANTITY = `(?:\\d+\\s+\\d+\\/\\d+|\\d+\\s*[${FRACTION_CHARS}]|\\d+\\/\\d+|\\d+(?:\\.\\d+)?|[${FRACTION_CHARS}])`;
+const RANGE_RE = new RegExp(`^(${QUANTITY}\\s*[-–—]\\s*${QUANTITY})(?:\\s+|(?=[a-zA-Z(]))(.+)$`);
+const AMOUNT_RE = new RegExp(`^(${QUANTITY})(?:\\s+|(?=[a-zA-Z(]))(.+)$`);
+const UNIT_RE = /^(fl\.?\s?oz|[a-zA-Z]+)\.?(?![\w'’-])\s*(.*)$/;
+const ALTERNATE_RE = new RegExp(`^\\/\\s*(${QUANTITY}\\s*(fl\\.?\\s?oz|[a-zA-Z]+)\\.?)(?![\\w'’-])\\s*(.+)$`);
+const PACKAGE_RE = /^(cans?|bottles?|cloves?|bunch(?:es)?|packages?|slices?|stalks?)$/i;
+// Words that start a preparation note after a comma: "butter, softened", "chicken, cut into cubes".
+const PREPARATION_RE = /^(?:finely|roughly|thinly|coarsely|freshly|lightly|very|well|cut|chopped|diced|minced|sliced|grated|crushed|divided|softened|melted|beaten|whisked|peeled|trimmed|halved|quartered|rinsed|drained|deseeded|seeded|cored|cubed|shredded|torn|julienned|zested|juiced|mashed|smashed|toasted|cooked|warmed|chilled|thawed|defrosted|packed|sifted|scrubbed|pitted|stemmed|separated|at|room|to|plus|or|optional|for|about|approximately|if|as)\b/i;
+// Uppercase "T" is the usual cookbook shorthand for tablespoon (lowercase "t" is ambiguous and left alone).
+const unitName = (word: string) => word === 'T' ? 'tbsp' : /^fl\.?\s?oz$/i.test(word) ? 'fl oz' : word.toLowerCase();
+const isUnit = (word: string) => word === 'T' || !!UNIT[unitName(word)] || PACKAGE_RE.test(word);
+/** Removes top-level "(...)" groups, returning the remaining text and each group's inner text. */
+function parentheticals(text: string): { rest: string; groups: string[] } {
+    let rest = '', depth = 0, start = -1;
+    const groups: string[] = [];
+    for (let i = 0; i < text.length; i++) {
+        const c = text[i];
+        if (c === '(') { if (depth++ === 0) start = i; }
+        else if (c === ')' && depth > 0) { if (--depth === 0) { groups.push(text.slice(start + 1, i).trim()); rest += ' '; } }
+        else if (depth === 0) rest += c;
+    }
+    if (depth > 0) rest += text.slice(start); // Unbalanced: keep the unclosed text as written.
+    return { rest, groups: groups.filter(Boolean) };
+}
+// Some recipe plugins wrap notes that already have parentheses: "((boneless, skinless))".
+function collapseParentheses(text: string) {
+    let s = text.replace(/\(\s*\(([^()]*)\)\s*\)/g, '($1)');
+    if ((s.match(/\(/g) ?? []).length > (s.match(/\)/g) ?? []).length) s = s.replace(/\(\s*\(/g, '(');
+    return s;
+}
+function leadingParenthetical(text: string, notes: string[]) {
+    if (!text.startsWith('(')) return text;
+    let depth = 0;
+    for (let i = 0; i < text.length; i++) {
+        if (text[i] === '(') depth++;
+        else if (text[i] === ')' && --depth === 0) { notes.push(text.slice(1, i).trim()); return text.slice(i + 1).trim(); }
+    }
+    return text;
+}
 export function parseIngredient(raw: string): IngredientLine {
-    const text = clean(raw, 1000), normalized = text.replace(/(\d)([¼½¾⅓⅔⅛⅜⅝⅞])/g, '$1 $2');
-    const range = normalized.match(/^(\d+(?:\.\d+)?\s*[-–]\s*\d+(?:\.\d+)?)\s+(.+)$/);
-    const m = normalized.match(/^((?:\d+\s+(?:\d+\/\d+|[¼½¾⅓⅔⅛⅜⅝⅞])|\d+\/\d+|\d+(?:\.\d+)?|[¼½¾⅓⅔⅛⅜⅝⅞]))(?:\s+|(?=[a-zA-Z]))(.+)$/);
-    let amount: number | null = null, unit = '', name = text, note = '';
+    const text = clean(raw, 1000), notes: string[] = [];
+    let rest = collapseParentheses(text), amount: number | null = null, unit = '';
+    const range = rest.match(RANGE_RE), single = range ? null : rest.match(AMOUNT_RE);
     if (range) {
-        name = range[2];
-        note = 'Quantity range ' + range[1] + ': confirm the amount.';
+        rest = range[2].trim();
+        notes.push('Quantity range ' + range[1] + ': confirm the amount.');
     }
-    else if (m) {
-        amount = fraction(m[1]);
-        name = m[2].trim();
+    else if (single) {
+        amount = fraction(single[1]);
+        rest = single[2].trim();
     }
-    const u = name.match(/^(fl oz|[a-zA-Z]+)\.?\s+(.+)$/);
-    if ((range || m) && u && (UNIT[u[1].toLowerCase()] || /^(cans?|bottles?|cloves?|bunch(?:es)?|packages?|slices?|stalks?)$/i.test(u[1]))) {
-        unit = u[1].toLowerCase();
-        name = u[2];
+    if (range || single) {
+        rest = leadingParenthetical(rest, notes);
+        const u = rest.match(UNIT_RE);
+        if (u && u[2] && isUnit(u[1])) {
+            unit = unitName(u[1]);
+            rest = u[2];
+        }
+        const alternate = rest.match(ALTERNATE_RE);
+        if (alternate && isUnit(alternate[2])) {
+            notes.push(alternate[1].trim());
+            rest = alternate[3];
+        }
+        rest = leadingParenthetical(rest, notes);
     }
-    return { id: uid(), name: name || text, amount, unit, group: '', note, raw: text };
+    const { rest: outside, groups } = parentheticals(rest);
+    notes.push(...groups);
+    let name = outside.replace(/\s+/g, ' ').replace(/\s+([,;])/g, '$1').trim();
+    const comma = name.indexOf(',');
+    if (comma > 0) {
+        const head = name.slice(0, comma).trim(), tail = name.slice(comma + 1).trim();
+        // "peeled, finely grated ginger" keeps its comma: the head is itself a modifier.
+        if (tail && PREPARATION_RE.test(tail) && !/(?:ed|ly)$/i.test(head)) {
+            name = head;
+            notes.push(tail);
+        }
+    }
+    name = name.replace(/^[\s,;:/-]+|[\s,;:/-]+$/g, '');
+    return { id: uid(), name: name || text, amount, unit, group: '', note: notes.join('; '), raw: text };
 }
 export function blankRecipe(): Recipe { return { rating: 0, categories: ['Entrées'], images: [], related: [], nutrition: null, id: uid(), title: '', description: '', servings: 2, prepMinutes: 0, cookMinutes: 0, category: 'Entrées', tags: [], favorite: false, wantToTry: true, image: '', sourceUrl: '', author: '', ingredients: [], steps: [], notes: '', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }; }
 export function httpUrl(input: unknown) { const s = clean(input, 2000); if (!s)

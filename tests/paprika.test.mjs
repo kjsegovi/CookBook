@@ -31,7 +31,8 @@ test('a Paprika export is unpacked in the browser format', async () => {
     const r = toRecipe(items[0], ['photo:10000000-0000-4000-8000-000000000001/20000000-0000-4000-8000-000000000002.webp']);
     assert.equal(r.id, 'paprika-ABC-123'); assert.equal(r.servings, 4); assert.equal(r.prepMinutes, 15); assert.equal(r.cookMinutes, 65);
     assert.deepEqual(r.categories, ['Soups', 'Dinner / Quick']); assert.equal(r.rating, 4); assert.equal(r.favorite, true);
-    assert.deepEqual(r.ingredients.map(i => [i.group, i.name]), [['Soup', 'stock'], ['Soup', 'onion, chopped'], ['Topping', 'cream']]);
+    assert.deepEqual(r.ingredients.map(i => [i.group, i.name]), [['Soup', 'stock'], ['Soup', 'onion'], ['Topping', 'cream']]);
+    assert.equal(r.ingredients[1].note, 'chopped');
     assert.deepEqual(r.steps, ['Simmer the stock.', 'Blend.', 'Add cream.']);
     assert.equal(r.author, 'Grandma'); assert.equal(r.sourceUrl, 'https://example.com/soup'); assert.match(r.notes, /Difficulty: Easy/);
     assert.deepEqual({ ...r.nutrition, text: undefined }, { calories: 210, protein: 6, fat: 9, sodium: 480, text: undefined });
