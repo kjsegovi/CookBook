@@ -37,10 +37,17 @@ export function cachedPhoto(reference: string, variant: string, resolve: () => P
     return promise;
 }
 
+// Photos waiting to upload are kept: they belong to unsynced changes, which
+// stay on the device until they sync or the person discards them.
 export async function clearPhotoCache() {
     for (const source of await Promise.all([...local.values()].map(p => p.catch(() => undefined)))) if (source?.url.startsWith('blob:')) URL.revokeObjectURL(source.url);
     local.clear();
-    try { await cacheStorage()?.delete(CACHE); } catch { /* Optional. */ }
+    try {
+        const cache = await cacheStorage()?.open(CACHE);
+        if (!cache) return;
+        const marker = '/' + encodeURIComponent('upload:');
+        await Promise.all((await cache.keys()).filter(request => !new URL(request.url).pathname.includes(marker)).map(request => cache.delete(request)));
+    } catch { /* Optional. */ }
 }
 
 // Shows a photo added on this device straight away, before (or without) uploading it.
