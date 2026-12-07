@@ -85,7 +85,7 @@ test('author references, nutrition, prices and recipe-card sections come through
     const r = draft.recipe;
     assert.equal(r.author, 'Sam Cook');
     assert.deepEqual(r.nutrition, { calories: 210, protein: 6, sodium: 500, servingSize: '1 bowl' });
-    assert.deepEqual(r.ingredients.map(i => [i.group, i.name]), [['Broth', 'stock'], ['Broth', 'garlic cloves (minced)'], ['Base', 'onion']]);
+    assert.deepEqual(r.ingredients.map(i => [i.group, i.name, i.note]), [['Broth', 'stock', ''], ['Broth', 'garlic cloves', 'minced'], ['Base', 'onion', '']]);
     assert.equal(withoutPrices('2 chicken breasts (boneless, skinless (about 1.5 lb. total) $3.85*)'), '2 chicken breasts (boneless, skinless (about 1.5 lb. total))');
     assert.equal(withoutPrices('1 tbsp oil'), '1 tbsp oil');
     assert.equal(nutritionFromSchema(null), null);

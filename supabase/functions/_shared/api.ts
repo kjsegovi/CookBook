@@ -9,7 +9,24 @@ import { photoKey, rehostImage, signedPhotos, uploadPhotos } from './photos.ts';
 export { photoExtension } from './photos.ts';
 import { beginRemindersSync, finishRemindersSync, remindersSyncStatus } from './reminders-api.ts';
 
-export function createHandler(admin: SupabaseClient, allowedOrigins: string[], remindersSecret?: string) {
+// Loaded on demand so other requests don't pay for feed parsing at cold start.
+const recommendations = () => import('./recommendations.ts');
+// Constant-time comparison for the optional scheduled-refresh secret.
+function sameSecret(given: string | null, expected: string) {
+    if (!given || given.length !== expected.length) return false;
+    let difference = 0;
+    for (let i = 0; i < expected.length; i++) difference |= given.charCodeAt(i) ^ expected.charCodeAt(i);
+    return difference === 0;
+}
+export type HandlerOptions = {
+    /** YouTube Data API v3 key for recommendation searches (optional). */
+    youtubeKey?: string;
+    /** Lets a daily schedule refresh recommendations without a login (optional, 32+ characters). */
+    cronSecret?: string;
+};
+
+export function createHandler(admin: SupabaseClient, allowedOrigins: string[], remindersSecret?: string, options: HandlerOptions = {}) {
+    const cronSecret = options.cronSecret && options.cronSecret.length >= 32 ? options.cronSecret : '';
     // The personal cookbook's identity is immutable after migration. Cache only
     // that public identifier; user authentication is still verified per request.
     let identity: Promise<string> | undefined;
@@ -42,6 +59,13 @@ export function createHandler(admin: SupabaseClient, allowedOrigins: string[], r
                 // Native Shortcuts gets only a signed, expiring grocery scope, never a user JWT.
                 return respond(json(await finishRemindersSync(admin, await body(request), remindersSecret, path === 'reminders/ack')));
             }
+            if (path === 'recommendations/refresh' && request.method === 'POST' && request.headers.has('x-cookbook-cron')) {
+                // A scheduled refresh (pg_cron + pg_net) proves itself with a server-only secret.
+                if (!cronSecret || !sameSecret(request.headers.get('x-cookbook-cron'), cronSecret)) throw new DomainError('This schedule is not allowed.', 403);
+                const householdId = await cookbookId(), state = (await householdStore(admin, householdId, timing).snapshot()).state;
+                const { refreshed, added } = await (await recommendations()).refreshRecommendations(admin, householdId, state, { youtubeKey: options.youtubeKey });
+                return respond(json({ refreshed, added }));
+            }
             const token = request.headers.get('authorization')?.match(/^Bearer (\S+)$/i)?.[1];
             if (!token) throw new DomainError('Sign in to open your kitchen.', 401);
             const authStart = performance.now();
@@ -68,6 +92,9 @@ export function createHandler(admin: SupabaseClient, allowedOrigins: string[], r
                 const saved = await store.command('draft.save', { id: input.id, recipe: draft.recipe, text: draft.text, warnings: draft.warnings }, input.id);
                 return respond(json({ ...saved, draftId: input.id }));
             }
+            if (path === 'recommendations' && request.method === 'GET') return respond(json({ recommendations: await (await recommendations()).listRecommendations(admin, householdId) }));
+            if (path === 'recommendations/dismiss' && request.method === 'POST') return respond(json(await (await recommendations()).dismissRecommendation(admin, householdId, await body(request, 2000))));
+            if (path === 'recommendations/refresh' && request.method === 'POST') return respond(json(await (await recommendations()).refreshRecommendations(admin, householdId, (await store.snapshot()).state, { youtubeKey: options.youtubeKey })));
             if (path === 'export' && request.method === 'GET') return respond(json({ format: 'cookbook-household-v1', exportedAt: new Date().toISOString(), ...await store.snapshot() }));
             if (path === 'restore' && request.method === 'POST') {
                 const state = readBackup(await body(request, 20000000)), current = await store.snapshot(); // up to 2,000 recipes
@@ -85,7 +112,10 @@ export function createHandler(admin: SupabaseClient, allowedOrigins: string[], r
                 return respond(json({ url: data.signedUrl }));
             }
             if (path === 'mcp' && request.method === 'POST') {
-                return respond(await handleMcp(request, store, { rehost: link => rehostImage(admin, householdId, link) }));
+                return respond(await handleMcp(request, store, {
+                    rehost: link => rehostImage(admin, householdId, link),
+                    addRecommendations: async (picks, state) => (await recommendations()).addRecommendations(admin, householdId, state, picks),
+                }));
             }
             if (path === 'mcp') return respond(new Response(null, { status: 405, headers: { Allow: 'POST' } }));
             throw new DomainError('This action is not available.', 404);

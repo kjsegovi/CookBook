@@ -31,6 +31,21 @@ npx supabase functions deploy cookbook
 
 The hosted function receives `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` from Supabase's server environment. **Never put the service-role key in GitHub Pages, a `VITE_` variable, browser code, or an MCP client.**
 
+### Optional: YouTube video descriptions
+
+YouTube usually blocks its watch page for cloud servers, so without a key a YouTube import gets only the video title, channel and thumbnail. With a YouTube Data API key the importer reads the full video description (where most creators put the recipe) and uses it as the draft's source text:
+
+1. In the [Google Cloud console](https://console.cloud.google.com/), create a project (or pick one), enable **YouTube Data API v3**, and create an **API key** under *APIs & Services → Credentials*. Restrict the key to the YouTube Data API v3. The free daily quota is far more than a household needs (each import uses 1 unit of 10,000).
+2. Store it as a function secret and redeploy:
+
+```sh
+npx supabase secrets set YOUTUBE_API_KEY=YOUR_KEY
+npx supabase functions deploy cookbook
+```
+
+The key stays on the server: it is sent only to `www.googleapis.com` and never appears in drafts, warnings or error messages. Without it, imports still work and say when the description could not be read.
+
+
 ## 2. Configure email sign-in
 
 In Supabase Authentication settings:
@@ -132,42 +147,49 @@ The server negotiates MCP protocol versions 2025-03-26 through 2026-07-28 and of
 - **If sign-in fails because the client cannot register itself**, enable dynamic client registration under **Authentication → OAuth Server**, or register a public client for that client's redirect URI as described above. Whether each Claude client completes Supabase's OAuth flow still needs a live check.
 - **Fallback that always works on a Mac:** the stdio bridge `scripts/cookbook-mcp.mjs` keeps a refresh token in the Keychain (setup steps at the top of that file): `claude mcp add cookbook -e COOKBOOK_ANON_KEY=<publishable key> -- node /path/to/CookBook/scripts/cookbook-mcp.mjs`. In Claude Desktop, add the same command under `mcpServers` in its config file.
 
-## Desktop and phone apps
+## Recommended for you
 
-Both apps wrap the same built website (`dist/`) and talk to the same Supabase project. Before building either one:
+The home page shows up to eight suggestions above **Recently added**. Picks from your own library (want-to-try recipes you haven't cooked or planned, favorites and 4–5 star recipes not made in 30+ days, recipes your pantry mostly covers, and recipes like a favorite) are worked out on the device and need no setup. They work offline and change daily.
 
-1. Set `VITE_PUBLIC_APP_URL` in `.env.local` to the hosted website, so password-reset emails and the bookmarklet open the website rather than an app-only address.
-2. Add the apps' origins to the Edge Function allowlist: `npx supabase secrets set ALLOWED_ORIGINS=https://YOUR-SITE,tauri://localhost,capacitor://localhost`. Reminders sync from an app returns through `cookbook://` links, which the server accepts on its own.
-
-Both apps work offline like the website: recipes, plan and shopping list open without a connection, and edits sync when you're back online.
-
-### Mac (Tauri)
-
-Needs Rust (`rustup`) and the Xcode command-line tools.
+Picks from outside the library (YouTube, recipe-site feeds, and links a connected assistant adds) need the database migration and the updated function:
 
 ```sh
-npm run desktop:build
+npx supabase db push                  # applies 20261207000000_recommendations.sql
+npx supabase functions deploy cookbook
 ```
 
-This writes `src-tauri/target/release/bundle/macos/CookBook.app` and a `.dmg`. `npm run desktop:dev` runs it against the Vite dev server. In the app, **Import a link → Browse the web for a recipe** opens a browser window with a **Save to CookBook** button; it sends only the page address back to the import dialog. `cookbook://import?url=…` links also open the import dialog. The build is unsigned: open it the first time with right-click → Open. Distributing it to other Macs without that warning needs an Apple Developer ID certificate and notarization (`bundle.macOS.signingIdentity` in `src-tauri/tauri.conf.json`).
+Both logins see the same picks. **Save as draft** imports the link through the usual import flow; **Not for us** hides it for the household, and that link is never suggested again. The table is readable only through the Edge Function after it verifies the signed-in account; browser roles have no access.
 
-### iPhone and iPad (Capacitor)
+- **YouTube (optional):** create a YouTube Data API v3 key in Google Cloud (restrict it to that API), then `npx supabase secrets set YOUTUBE_API_KEY=...`. Each refresh runs at most three `search.list` queries (3 results each, `safeSearch=strict`), built from a favorite, a category and the season, and YouTube is searched at most about once a day per cookbook. The free quota allows about 100 searches a day, so this uses a few percent of it.
+- **Recipe-site feeds (optional):** in **Kitchen settings**, list up to 10 RSS or Atom feed addresses (https only, one per line), for example a food blog's `/feed/`. Each refresh reads the newest items through the importer's public-website checks (private addresses, redirects, size and time limits).
+- **TikTok and anything else:** TikTok has no search API for individual developers. Ask a connected assistant to suggest recipes; it adds them with the MCP tool `add_recommendations` (up to 10 https links at a time).
 
-Needs full Xcode (not only the command-line tools) and an Apple Developer account to install beyond the free 7-day provisioning.
+The website asks for new picks when it opens, at most every 12 hours per device; the server refreshes at most once every six hours per cookbook, whoever asks. Nothing else is required.
+
+### Optional: refresh daily on a schedule
+
+To refresh even when nobody opens the app, schedule a daily call with a server-only secret. Generate a long random value (for example `openssl rand -hex 32`) and give it to the function:
 
 ```sh
-sudo xcode-select -s /Applications/Xcode.app
-npx cap add ios --packagemanager SPM
-npm run build && npx cap sync ios
-npx cap open ios
+npx supabase secrets set RECOMMENDATIONS_CRON_SECRET=YOUR_LONG_RANDOM_SECRET
+npx supabase functions deploy cookbook
 ```
 
-If `cap add` reports that CocoaPods is missing, install it (`brew install cocoapods`) or retry once Xcode is selected. In Xcode:
+Enable the **pg_cron** and **pg_net** extensions (Database → Extensions), then run once in the SQL editor, replacing the placeholders:
 
-- Under **Info → URL Types**, add the scheme `cookbook`, so Reminders sync and shared links return to the app.
-- For **Save to CookBook** in the share sheet, add a **Share Extension** target that reads the shared URL and opens `cookbook://import?url=<encoded link>`. The Shortcut described above works in the meantime.
+```sql
+select vault.create_secret('YOUR_LONG_RANDOM_SECRET', 'recommendations_cron_secret');
+select cron.schedule('cookbook-recommendations', '15 13 * * *', $$
+  select net.http_post(
+    url := 'https://YOUR_PROJECT_REF.supabase.co/functions/v1/cookbook/recommendations/refresh',
+    headers := jsonb_build_object('content-type', 'application/json', 'x-cookbook-cron',
+      (select decrypted_secret from vault.decrypted_secrets where name = 'recommendations_cron_secret')),
+    body := '{}'::jsonb,
+    timeout_milliseconds := 60000);
+$$);
+```
 
-The app listens for `cookbook://` links in `src/lib/native.ts`.
+The secret must be at least 32 characters; without `RECOMMENDATIONS_CRON_SECRET` the scheduled route is refused. To stop it: `select cron.unschedule('cookbook-recommendations');`.
 
 ## Release order for rebase sync
 

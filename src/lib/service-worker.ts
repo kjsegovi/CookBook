@@ -1,11 +1,8 @@
-import { nativeApp } from './supabase';
-
 // Registers the app-shell service worker built by vite-plugin-pwa (production only).
 // A new version installs in the background and waits; the next in-app navigation
 // activates it and reloads, so nobody loses a half-typed form to an update.
 export function registerServiceWorker() {
-    // The desktop and phone apps bundle their files, so they don't need (and their app-only schemes don't support) a worker.
-    if (!import.meta.env.PROD || !('serviceWorker' in navigator) || nativeApp()) return;
+    if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
     window.addEventListener('load', async () => {
         try {
             const registration = await navigator.serviceWorker.register(import.meta.env.BASE_URL + 'sw.js');

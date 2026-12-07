@@ -1,4 +1,4 @@
-import { blankRecipe, clean, DomainError, normalizeNutrition, parseIngredient, httpUrl, type ImportDraft, type Recipe, uid } from './domain.ts';
+import { blankRecipe, clean, DomainError, normalizeNutrition, parseIngredient, httpUrl, type ImportDraft, type IngredientLine, type Recipe, uid } from './domain.ts';
 
 // User agents: see IMPORTER_USER_AGENT below (honest first, browser retry after a refusal).
 // Sites behind Cloudflare often accept an honest client but block a request that
@@ -94,21 +94,84 @@ export async function publicFetch(value: string, max = 2000000, options: { accep
 export function publicFetchBytes(value: string, options: GuardedFetchOptions) { return guardedFetch(value, options); }
 
 function codePoint(n: number, raw: string) { return Number.isInteger(n) && n > 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : raw; }
+const NAMED_ENTITIES: Record<string, string> = {
+    nbsp: ' ', ensp: ' ', emsp: ' ', thinsp: ' ', hairsp: ' ', shy: '', zwj: '', zwnj: '', lrm: '', rlm: '',
+    amp: '&', quot: '"', apos: "'", lt: '<', gt: '>', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“', sbquo: '‚', bdquo: '„',
+    ndash: '–', mdash: '—', minus: '−', hellip: '…', prime: '′', Prime: '″', deg: '°', times: '×', divide: '÷', plusmn: '±', frasl: '⁄',
+    frac12: '½', half: '½', frac14: '¼', frac34: '¾', frac13: '⅓', frac23: '⅔', frac15: '⅕', frac16: '⅙', frac18: '⅛', frac38: '⅜', frac58: '⅝', frac78: '⅞',
+    copy: '©', reg: '®', trade: '™', middot: '·', bull: '•', laquo: '«', raquo: '»', lsaquo: '‹', rsaquo: '›', dagger: '†', Dagger: '‡', permil: '‰',
+    darr: '↓', uarr: '↑', larr: '←', rarr: '→', harr: '↔', cent: '¢', pound: '£', euro: '€', yen: '¥', sect: '§', para: '¶', iexcl: '¡', iquest: '¿',
+    micro: 'µ', ordm: 'º', ordf: 'ª', sup1: '¹', sup2: '²', sup3: '³', not: '¬', ast: '*', szlig: 'ß', aelig: 'æ', AElig: 'Æ', oelig: 'œ', OElig: 'Œ',
+    oslash: 'ø', Oslash: 'Ø', eth: 'ð', ETH: 'Ð', thorn: 'þ', THORN: 'Þ', star: '☆', starf: '★', check: '✓', hearts: '♥',
+};
+// Accented letters: &eacute; &Agrave; &ouml; &ntilde; &ccedil; &aring; ...
+for (const [suffix, mark] of [['grave', '\u0300'], ['acute', '\u0301'], ['circ', '\u0302'], ['tilde', '\u0303'], ['uml', '\u0308'], ['ring', '\u030a'], ['cedil', '\u0327']])
+    for (const letter of 'aeiouycnAEIOUYCN') {
+        const composed = (letter + mark).normalize('NFC');
+        if (composed.length === 1) NAMED_ENTITIES[letter + suffix] ??= composed;
+    }
+const ENTITY_RE = /&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z][a-z0-9]{1,31});/gi;
+/** Decodes one layer of HTML character references (HTML attribute semantics). Unknown names stay as written. */
+export function decodeEntities(value: string) {
+    return value.replace(ENTITY_RE, (raw, body: string) => body[0] !== '#' ? NAMED_ENTITIES[body] ?? raw
+        : body[1] === 'x' || body[1] === 'X' ? codePoint(parseInt(body.slice(2), 16), raw) : codePoint(Number(body.slice(1)), raw));
+}
+// Markup revealed by decoding ("&lt;p&gt;") is stripped too, but only real-looking tags, so "a < b" survives.
+const REVEALED_TAG_RE = /<\/?[a-zA-Z][a-zA-Z0-9]*(?:\s[^<>]*)?\/?>/g;
+/** Structured data is often encoded twice ("&amp;nbsp;"): decode until stable, with a small bound. */
+function decodeText(value: string) {
+    let s = value;
+    for (let i = 0; i < 4; i++) {
+        const next = decodeEntities(s).replace(REVEALED_TAG_RE, ' ');
+        if (next === s) break;
+        s = next;
+    }
+    return s;
+}
 export function plain(value: any): string { if (typeof value !== 'string')
-    return ''; return value.replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#x([0-9a-f]{1,6});/gi, (raw, hex) => codePoint(parseInt(hex, 16), raw)).replace(/&#(\d{1,7});/g, (raw, dec) => codePoint(Number(dec), raw)).replace(/\s+/g, ' ').trim(); }
+    return ''; return decodeText(value.replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim(); }
+// Block-level markup separates paragraphs and steps; encoded copies ("&lt;/p&gt;") count too.
+const BLOCK_TAG = String.raw`\/?(?:p|br|li|ul|ol|div|h[1-6]|tr|section|article|blockquote|hr)\b`;
+const ENCODED_BLOCK_RE = new RegExp(String.raw`&(?:amp;)*lt;(${BLOCK_TAG}[^&<>]*?)&(?:amp;)*gt;`, 'gi');
+const BLOCK_SPLIT_RE = new RegExp(String.raw`<${BLOCK_TAG}[^>]*>|\n+`, 'gi');
+/** Splits HTML-ish text into plain paragraphs at block tags and newlines. */
+function textBlocks(value: string): string[] {
+    return value.replace(ENCODED_BLOCK_RE, '<$1>').split(BLOCK_SPLIT_RE).map(plain).map(sentenceSpacing).filter(Boolean);
+}
+// Some plugins strip tags without leaving a space: "from supermarkets!Spice level", "hurt).When you".
+// Only a lowercase word end followed by a capitalised word is split, so "U.S.A" and "3.5" are untouched.
+export function sentenceSpacing(text: string) { return text.replace(/([a-z][)\]"'’”]?[.!?])(?=[A-Z][a-z])/g, '$1 '); }
 /** Visible page text for the assistant: drops scripts, styles, and site chrome before flattening. */
 export function readableText(html: string, max = 20000) {
     const stripped = html.replace(/<!--[\s\S]*?-->/g, ' ').replace(/<(script|style|noscript|template|svg|iframe|nav|header|footer)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ');
     return plain(stripped).slice(0, max);
 }
 function duration(v: unknown) { const s = String(v ?? ''), m = s.match(/PT(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?/i); return m ? Math.ceil(Number(m[1] ?? 0) * 60 + Number(m[2] ?? 0) + Number(m[3] ?? 0) / 60) : 0; }
-function steps(v: any): string[] { if (Array.isArray(v))
-    return v.flatMap(steps); if (typeof v === 'string')
-    return v.split(/\n+/).map(plain).filter(Boolean); if (v && typeof v === 'object') {
-    if (v.itemListElement)
-        return steps(v.itemListElement);
-    return v.text ? [plain(v.text)] : [];
-} return []; }
+type StepSection = { name: string; steps: string[] };
+function stepSections(v: any): StepSection[] {
+    const sections: StepSection[] = [{ name: '', steps: [] }];
+    const walk = (x: any) => {
+        if (Array.isArray(x)) { x.forEach(walk); return; }
+        if (typeof x === 'string') { sections[sections.length - 1].steps.push(...textBlocks(x)); return; }
+        if (!x || typeof x !== 'object') return;
+        const types = Array.isArray(x['@type']) ? x['@type'] : [x['@type']];
+        if (x.itemListElement && types.some((t: any) => /HowToSection$/.test(String(t)))) {
+            sections.push({ name: plain(x.name).replace(/[\s:]+$/, ''), steps: [] });
+            walk(x.itemListElement);
+            sections.push({ name: '', steps: [] });
+        }
+        else if (x.itemListElement) walk(x.itemListElement);
+        else if (typeof x.text === 'string') sections[sections.length - 1].steps.push(...textBlocks(x.text));
+    };
+    walk(v);
+    return sections.filter(s => s.steps.length);
+}
+// Recipe steps are plain strings, so when a recipe has two or more named sections
+// ("Chicken Tikka", "Sauce") the section name prefixes that section's first step.
+function steps(v: any): string[] {
+    const sections = stepSections(v), named = sections.filter(s => s.name).length >= 2;
+    return sections.flatMap(s => named && s.name ? [s.name + ': ' + s.steps[0], ...s.steps.slice(1)] : s.steps);
+}
 export function imageUrl(v: any, base: string): string { let raw = typeof v === 'string' ? v : Array.isArray(v) ? imageUrl(v[0], base) : v?.url ?? v?.contentUrl ?? ''; if (!raw)
     return ''; try {
     return safeUrl(new URL(raw, base).href).href;
@@ -116,16 +179,37 @@ export function imageUrl(v: any, base: string): string { let raw = typeof v === 
 catch {
     return '';
 } }
-function findRecipes(v: any): any[] { if (Array.isArray(v))
-    return v.flatMap(findRecipes); if (!v || typeof v !== 'object')
-    return []; const types = Array.isArray(v['@type']) ? v['@type'] : [v['@type']]; const found = types.some((t: any) => String(t).split('/').pop() === 'Recipe') ? [v] : []; for (const k of ['@graph', 'mainEntity', 'itemListElement', 'item'])
-    if (v[k])
-        found.push(...findRecipes(v[k])); return found; }
+const RECIPE_CONTAINERS = ['@graph', 'mainEntity', 'mainEntityOfPage', 'hasPart', 'subjectOf', 'about', 'workExample', 'itemListElement', 'item'];
+function findRecipes(v: any, depth = 0): any[] { if (depth > 12)
+    return []; if (Array.isArray(v))
+    return v.flatMap(x => findRecipes(x, depth + 1)); if (!v || typeof v !== 'object')
+    return []; const types = Array.isArray(v['@type']) ? v['@type'] : [v['@type']]; const found = types.some((t: any) => String(t).split(/[/:#]/).pop() === 'Recipe') ? [v] : []; for (const k of RECIPE_CONTAINERS)
+    if (v[k] && typeof v[k] === 'object')
+        found.push(...findRecipes(v[k], depth + 1)); return found; }
+/** JSON-LD as pages really ship it: BOMs, HTML comments, CDATA wrappers, trailing semicolons, raw newlines in strings. */
+function parseJsonLd(source: string): unknown {
+    const text = source.replace(/^\uFEFF/, '').replace(/^\s*(?:<!--|\/\/\s*<!\[CDATA\[|<!\[CDATA\[)/, '').replace(/(?:-->|\/\/\s*\]\]>|\]\]>)\s*$/, '').trim().replace(/;\s*$/, '');
+    try { return JSON.parse(text); }
+    catch {
+        // Control characters are invalid inside JSON strings but common in CMS output; outside strings they are whitespace anyway.
+        return JSON.parse(text.replace(/[\u0000-\u001f]+/g, ' '));
+    }
+}
+function jsonLdBlocks(html: string): string[] {
+    const blocks: string[] = [];
+    for (const m of html.matchAll(/<script\b((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/script\s*>/gi))
+        if (/^application\/ld\+json\b/i.test((attributes(m[1]).type ?? '').trim())) blocks.push(m[2]);
+    return blocks;
+}
+function sameRecipe(a: any, b: any) {
+    if (typeof a['@id'] === 'string' && a['@id'] === b['@id']) return true;
+    return plain(a.name) !== '' && plain(a.name) === plain(b.name) && JSON.stringify(a.recipeIngredient ?? null) === JSON.stringify(b.recipeIngredient ?? null);
+}
 
 function attributes(source: string): Record<string, string> {
     const out: Record<string, string> = {};
     for (const a of source.matchAll(/([^\s=/>"']+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+)))?/g))
-        out[a[1].toLowerCase()] = a[2] ?? a[3] ?? a[4] ?? '';
+        out[a[1].toLowerCase()] = decodeEntities(a[2] ?? a[3] ?? a[4] ?? '');
     return out;
 }
 function metaContent(html: string, key: string) {
@@ -259,30 +343,86 @@ function wprmGroups(html: string, count: number): string[] | null {
     }
     return groups.length === count && groups.some(Boolean) ? groups : null;
 }
-function structuredDraft(html: string, url: string): { draft: ImportDraft; found: boolean } { const r = blankRecipe(), warnings: string[] = []; r.sourceUrl = url; const candidates: any[] = [], nodes = new Map<string, any>(); for (const m of html.matchAll(/<script\b[^>]*type\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
-    try {
-        const parsed = JSON.parse(m[1]);
-        indexNodes(parsed, nodes);
-        candidates.push(...findRecipes(parsed));
+// Some sites put section headings ("For the marinade:") inside recipeIngredient.
+// A line that ends with ":" and has no amount names the group of the lines after it.
+const isIngredientHeading = (line: string) => line.length <= 80 && /:\s*$/.test(line) && !/^[\d¼½¾⅓⅔⅛⅜⅝⅞]/.test(line);
+function ingredientLines(values: unknown[]): IngredientLine[] {
+    let group = '';
+    const lines: IngredientLine[] = [];
+    for (const value of values) {
+        const line = withoutPrices(plain(value));
+        if (!line) continue;
+        if (isIngredientHeading(line)) { group = line.replace(/[\s:]+$/, ''); continue; }
+        lines.push({ ...parseIngredient(line), group });
     }
-    catch {
-        warnings.push('Some recipe metadata could not be read.');
-    }
-} if (!candidates.length) {
-    try {
-        candidates.push(...microdataRecipes(html));
-    }
-    catch { /* Microdata is a best-effort fallback. */ }
-} const data = candidates[0]; if (candidates.length > 1)
-    warnings.push('This page contains multiple recipes. Review the selected recipe before saving.'); const meta = (key: string) => metaContent(html, key); r.title = plain(data?.name) || plain(meta('og:title')) || plain(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? ''); r.description = plain(data?.description); r.image = imageUrl(data?.image, url) || imageUrl(meta('og:image'), url); r.author = authorName(data?.author, nodes).slice(0, 200); r.nutrition = nutritionFromSchema(resolve(data?.nutrition, nodes)); r.prepMinutes = duration(data?.prepTime); r.cookMinutes = duration(data?.cookTime) || Math.max(0, duration(data?.totalTime) - r.prepMinutes); const yieldText = String(Array.isArray(data?.recipeYield) ? data.recipeYield[0] : data?.recipeYield ?? ''); const servings = yieldText.match(/\d+(?:\.\d+)?/); if (servings && Number(servings[0]) > 0) {
-    r.servings = Number(servings[0]);
-    warnings.push('Original yield: ' + yieldText + '. Confirm what counts as one serving before scaling.');
+    return lines;
 }
-else
-    warnings.push('Original serving yield was unavailable; confirm the serving count.'); r.ingredients = (Array.isArray(data?.recipeIngredient) ? data.recipeIngredient : []).map((x: any) => withoutPrices(plain(x))).filter(Boolean).map(parseIngredient); const sections = wprmGroups(html, r.ingredients.length); if (sections) r.ingredients = r.ingredients.map((line, i) => ({ ...line, group: sections[i] })); r.steps = steps(data?.recipeInstructions); const cat = Array.isArray(data?.recipeCategory) ? data.recipeCategory[0] : data?.recipeCategory; if (cat)
-    r.category = plain(cat); r.tags = typeof data?.keywords === 'string' && data.keywords.trim() ? data.keywords.split(',').map((s: string) => s.trim()).filter(Boolean).slice(0, 20) : []; if (!r.ingredients.length || !r.steps.length)
-    warnings.push('Paste the recipe text or transcript and ask the connected assistant to finish this draft.'); if (!r.image)
-    warnings.push('No recipe image was found. You can upload a photo.'); return { draft: { id: uid(), recipe: r, text: plain(data?.description) || '', warnings, createdAt: new Date().toISOString() }, found: candidates.length > 0 }; }
+// Fallback when structured data has no times but the page prints them: "Prep Time : 20 mins".
+function minutesAfter(text: string, label: string) {
+    const m = text.match(new RegExp(label + String.raw`\s*time\s*:?\s*(?:(\d{1,3})\s*(?:h|hrs?|hours?)\b\s*)?(?:(\d{1,4})\s*(?:m|mins?|minutes?)\b)?`, 'i'));
+    return m && (m[1] || m[2]) ? Number(m[1] ?? 0) * 60 + Number(m[2] ?? 0) : 0;
+}
+function structuredDraft(html: string, url: string): { draft: ImportDraft; found: boolean } {
+    const r = blankRecipe(), warnings: string[] = [];
+    r.sourceUrl = url;
+    const candidates: any[] = [], nodes = new Map<string, any>();
+    for (const block of jsonLdBlocks(html)) {
+        try {
+            const parsed = parseJsonLd(block);
+            indexNodes(parsed, nodes);
+            for (const recipe of findRecipes(parsed))
+                if (!candidates.some(c => sameRecipe(c, recipe))) candidates.push(recipe);
+        }
+        catch {
+            warnings.push('Some recipe metadata could not be read.');
+        }
+    }
+    if (!candidates.length) {
+        try {
+            candidates.push(...microdataRecipes(html));
+        }
+        catch { /* Microdata is a best-effort fallback. */ }
+    }
+    const data = candidates[0];
+    if (candidates.length > 1)
+        warnings.push('This page contains multiple recipes. Review the selected recipe before saving.');
+    const meta = (key: string) => metaContent(html, key);
+    r.title = plain(data?.name) || plain(meta('og:title')) || plain(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? '');
+    r.description = sentenceSpacing(plain(data?.description));
+    r.image = imageUrl(data?.image, url) || imageUrl(meta('og:image'), url);
+    r.author = authorName(data?.author, nodes).slice(0, 200);
+    r.nutrition = nutritionFromSchema(resolve(data?.nutrition, nodes));
+    r.prepMinutes = duration(data?.prepTime);
+    r.cookMinutes = duration(data?.cookTime) || Math.max(0, duration(data?.totalTime) - r.prepMinutes);
+    if (data && !r.prepMinutes && !r.cookMinutes && !duration(data?.totalTime)) {
+        const text = readableText(html, 200000);
+        r.prepMinutes = minutesAfter(text, String.raw`\bprep(?:aration)?`);
+        r.cookMinutes = minutesAfter(text, String.raw`\bcook(?:ing)?`);
+        if (r.prepMinutes || r.cookMinutes)
+            warnings.push('Preparation and cooking times were read from the page text. Confirm them.');
+    }
+    const yieldText = String(Array.isArray(data?.recipeYield) ? data.recipeYield[0] : data?.recipeYield ?? ''), servings = yieldText.match(/\d+(?:\.\d+)?/);
+    if (servings && Number(servings[0]) > 0) {
+        r.servings = Number(servings[0]);
+        warnings.push('Original yield: ' + yieldText + '. Confirm what counts as one serving before scaling.');
+    }
+    else
+        warnings.push('Original serving yield was unavailable; confirm the serving count.');
+    r.ingredients = ingredientLines(Array.isArray(data?.recipeIngredient) ? data.recipeIngredient : []);
+    const sections = r.ingredients.some(line => line.group) ? null : wprmGroups(html, r.ingredients.length);
+    if (sections)
+        r.ingredients = r.ingredients.map((line, i) => ({ ...line, group: sections[i] }));
+    r.steps = steps(data?.recipeInstructions);
+    const cat = Array.isArray(data?.recipeCategory) ? data.recipeCategory[0] : data?.recipeCategory;
+    if (cat)
+        r.category = plain(cat);
+    r.tags = typeof data?.keywords === 'string' && data.keywords.trim() ? data.keywords.split(',').map((s: string) => plain(s)).filter(Boolean).slice(0, 20) : [];
+    if (!r.ingredients.length || !r.steps.length)
+        warnings.push('Paste the recipe text or transcript and ask the connected assistant to finish this draft.');
+    if (!r.image)
+        warnings.push('No recipe image was found. You can upload a photo.');
+    return { draft: { id: uid(), recipe: r, text: r.description, warnings, createdAt: new Date().toISOString() }, found: candidates.length > 0 };
+}
 export function extractPage(html: string, url: string): ImportDraft { return structuredDraft(html, url).draft; }
 export function youtubeId(value: string) { const u = new URL(value), host = u.hostname.toLowerCase(); if (host === 'youtu.be')
     return u.pathname.split('/')[1]; if (['www.youtube.com', 'youtube.com', 'm.youtube.com'].includes(host))
@@ -400,7 +540,42 @@ async function youtubeCaptions(watchHtml: string): Promise<{ transcript: string;
         return { transcript: '', warnings: ['The video captions could not be loaded; use the description, or ask the user for the recipe.'] };
     }
 }
-async function loadYoutube(id: string): Promise<Loaded> {
+export type ImportOptions = {
+    /** YouTube Data API v3 key. Defaults to the YOUTUBE_API_KEY secret of the Edge Function. */
+    youtubeApiKey?: string;
+};
+function envSecret(name: string) {
+    try { return typeof Deno !== 'undefined' ? Deno.env.get(name) ?? '' : ''; }
+    catch { return ''; }
+}
+const youtubeKey = (options: ImportOptions) => (options.youtubeApiKey ?? envSecret('YOUTUBE_API_KEY')).trim();
+type VideoDetails = { title: string; author: string; description: string; thumbnail: string };
+/**
+ * The watch page is often blocked for cloud servers, so the description comes from the
+ * YouTube Data API when a key is configured. The key travels only in the request URL
+ * and never appears in a warning or an error message.
+ */
+async function youtubeApiDetails(id: string, key: string): Promise<VideoDetails | null> {
+    const response = await publicFetch('https://www.googleapis.com/youtube/v3/videos?part=snippet&id=' + encodeURIComponent(id) + '&key=' + encodeURIComponent(key), 1000000, { accept: 'application/json', types: /application\/json/ });
+    const snippet = JSON.parse(response.text)?.items?.[0]?.snippet;
+    if (!snippet || typeof snippet !== 'object')
+        return null;
+    const thumbs = snippet.thumbnails ?? {};
+    return {
+        title: clean(snippet.title, 200), author: clean(snippet.channelTitle, 200), description: String(snippet.description ?? '').slice(0, 60000),
+        thumbnail: String((thumbs.maxres ?? thumbs.standard ?? thumbs.high ?? thumbs.medium ?? thumbs.default ?? {}).url ?? ''),
+    };
+}
+async function youtubeOembed(canonical: string): Promise<VideoDetails> {
+    const meta = await publicFetch('https://www.youtube.com/oembed?url=' + encodeURIComponent(canonical) + '&format=json', 100000);
+    const data = JSON.parse(meta.text);
+    return { title: clean(data.title, 200), author: clean(data.author_name, 200), description: '', thumbnail: String(data.thumbnail_url ?? '') };
+}
+// A description "has a recipe" when it lists ingredients: an "Ingredients" heading, or several lines that start with an amount.
+export function looksLikeRecipe(text: string) {
+    return /\bingredients?\b/i.test(text) || (text.match(/^\s*[-•*▢▪◦]?\s*(?:\d|[¼½¾⅓⅔⅛⅜⅝⅞])/gm) ?? []).length >= 3;
+}
+async function loadYoutube(id: string, options: ImportOptions = {}): Promise<Loaded> {
     if (!/^[\w-]{11}$/.test(id))
         throw new DomainError('This YouTube video link is not valid.');
     const canonical = 'https://www.youtube.com/watch?v=' + id, r = blankRecipe();
@@ -409,51 +584,81 @@ async function loadYoutube(id: string): Promise<Loaded> {
     const source = emptySource('youtube', canonical);
     const warn = (message: string, both = true) => { source.warnings.push(message); if (both)
         draft.warnings.push(message); };
-    try {
-        const meta = await publicFetch('https://www.youtube.com/oembed?url=' + encodeURIComponent(canonical) + '&format=json', 100000);
-        const data = JSON.parse(meta.text);
-        r.title = source.title = clean(data.title, 200);
-        r.author = source.author = clean(data.author_name, 200);
-        r.image = imageUrl(data.thumbnail_url, canonical);
+    const apply = (details: VideoDetails) => {
+        r.title = source.title = details.title || r.title;
+        r.author = source.author = details.author || r.author;
+        r.image = imageUrl(details.thumbnail, canonical) || r.image;
+        if (details.description)
+            source.description = details.description;
+    };
+    let description = '';
+    const key = youtubeKey(options);
+    if (key) {
+        try {
+            const details = await youtubeApiDetails(id, key);
+            if (details) {
+                apply(details);
+                description = details.description;
+            }
+            else
+                warn('YouTube did not return details for this video. It may be private or removed.');
+        }
+        catch {
+            warn('The YouTube Data API could not be reached, so the video description may be missing.', false);
+        }
     }
-    catch {
-        warn('Video details could not be loaded; the source link is saved.');
+    if (!r.title) {
+        try {
+            apply(await youtubeOembed(canonical));
+        }
+        catch {
+            warn('Video details could not be loaded; the source link is saved.');
+        }
     }
+    // The watch page carries captions (and the description when there is no API key). It is
+    // often blocked for cloud servers; that loses the captions but never an API description.
     try {
         const page = await publicFetch(canonical), match = page.text.match(/"shortDescription"\s*:\s*("(?:\\.|[^"\\])*")/);
-        const description = match ? String(JSON.parse(match[1])) : '';
-        draft.text = source.description = description.slice(0, 60000);
+        if (!description && match)
+            description = String(JSON.parse(match[1])).slice(0, 60000);
         const captions = await youtubeCaptions(page.text);
         source.transcript = captions.transcript;
         source.warnings.push(...captions.warnings);
-        const links = description.match(/https?:\/\/[^\s<>]+/g) ?? [];
-        const link = links.map(x => x.replace(/[),.!]+$/, '')).find(x => { try {
-            const h = safeUrl(x).hostname;
-            return !/(^|\.)(youtube\.com|youtu\.be|instagram\.com|facebook\.com|tiktok\.com|twitter\.com|x\.com)$/.test(h);
-        }
-        catch {
-            return false;
-        } });
-        if (link) {
-            try {
-                const linkedPage = await publicFetch(link), linked = extractPage(linkedPage.text, linkedPage.url);
-                if (linked.recipe.ingredients.length && linked.recipe.steps.length) {
-                    draft.recipe = { ...linked.recipe, id: r.id, image: linked.recipe.image || r.image, notes: 'Video source: ' + canonical };
-                    draft.warnings = linked.warnings;
-                    draft.text = description + '\n\nLinked recipe: ' + linkedPage.url;
-                    source.candidate = draft.recipe;
-                    source.text = readableText(linkedPage.text);
-                    source.images.push(linked.recipe.image);
-                    source.warnings.push('The recipe was read from the page linked in the video description: ' + linkedPage.url);
-                }
-            }
-            catch {
-                warn('The linked recipe could not be read. Paste its recipe text instead.');
-            }
-        }
     }
     catch {
-        warn('The video page could not be read, so its description and captions are unavailable.', false);
+        warn(description ? 'The video page could not be read, so captions are unavailable; the description was read instead.' : 'The video page could not be read, so its description and captions are unavailable.', false);
+    }
+    draft.text = source.description = description;
+    const links = description.match(/https?:\/\/[^\s<>]+/g) ?? [];
+    const link = links.map(x => x.replace(/[),.!]+$/, '')).find(x => { try {
+        const h = safeUrl(x).hostname;
+        return !/(^|\.)(youtube\.com|youtu\.be|instagram\.com|facebook\.com|tiktok\.com|twitter\.com|x\.com)$/.test(h);
+    }
+    catch {
+        return false;
+    } });
+    if (link) {
+        try {
+            const linkedPage = await publicFetch(link), linked = extractPage(linkedPage.text, linkedPage.url);
+            if (linked.recipe.ingredients.length && linked.recipe.steps.length) {
+                draft.recipe = { ...linked.recipe, id: r.id, image: linked.recipe.image || r.image, notes: 'Video source: ' + canonical };
+                draft.warnings = linked.warnings;
+                draft.text = description + '\n\nLinked recipe: ' + linkedPage.url;
+                source.candidate = draft.recipe;
+                source.text = readableText(linkedPage.text);
+                source.images.push(linked.recipe.image);
+                source.warnings.push('The recipe was read from the page linked in the video description: ' + linkedPage.url);
+            }
+        }
+        catch {
+            warn('The linked recipe could not be read. Paste its recipe text instead.');
+        }
+    }
+    if (!source.candidate) {
+        if (!description && !source.transcript)
+            warn(key ? 'The video description could not be read. Paste the recipe from the video to finish this draft.' : 'The video description could not be read. Paste the recipe from the video or its description to finish this draft.');
+        else if (description && !looksLikeRecipe(description) && !source.transcript)
+            warn('The video description does not include a recipe. Paste the recipe to finish this draft.');
     }
     if (source.transcript && !source.candidate)
         draft.text = [draft.text, 'Transcript:\n' + source.transcript].filter(Boolean).join('\n\n').slice(0, 60000);
@@ -501,9 +706,9 @@ async function loadInstagram(url: URL): Promise<Loaded> {
     draft.text = source.description;
     return { source, draft };
 }
-function load(url: URL): Promise<Loaded> {
+function load(url: URL, options: ImportOptions = {}): Promise<Loaded> {
     switch (sourceKind(url)) {
-        case 'youtube': return loadYoutube(youtubeId(url.href)!);
+        case 'youtube': return loadYoutube(youtubeId(url.href)!, options);
         case 'tiktok': return loadTiktok(url);
         case 'instagram': return loadInstagram(url);
         default: return loadPage(url);
@@ -513,11 +718,11 @@ function load(url: URL): Promise<Loaded> {
  * Fetches the raw material behind a link (page text, structured recipe if any, video description,
  * captions, images). It never invents a recipe; the assistant structures the result.
  */
-export async function fetchSource(value: string): Promise<FetchedSource> { return (await load(safeUrl(value))).source; }
-export async function importLink(value: string): Promise<ImportDraft> {
+export async function fetchSource(value: string, options: ImportOptions = {}): Promise<FetchedSource> { return (await load(safeUrl(value), options)).source; }
+export async function importLink(value: string, options: ImportOptions = {}): Promise<ImportDraft> {
     const url = safeUrl(value);
     if (sourceKind(url) !== 'page')
-        return (await load(url)).draft;
+        return (await load(url, options)).draft;
     try {
         return (await loadPage(url)).draft;
     }

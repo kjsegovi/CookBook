@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-// The synthetic UI fixture also serves the native apps' contract test; native clients send no Origin header.
+// The synthetic UI fixture also accepts scripted clients, which send no Origin header.
 const script = fileURLToPath(new URL('./fixtures/preview-backend.mjs', import.meta.url));
 
 async function startFixture() {

@@ -26,9 +26,13 @@ Opening the app can show a confirmed saved snapshot while checking its revision.
 
 Recipes have star ratings, several categories (nest them as `Dinner / Pasta`), up to 12 photos, linked “goes well with” recipes and nutrition per serving. **Menus** group recipes you make together and add them to the plan in one step. The meal plan has a month view: drag a meal to another day, or tap it and then the day. New shopping lists sort into aisles in your shop's order, and moving an item to another aisle is remembered. **Settings → Import from Paprika** reads a `.paprikarecipes` export on your device and imports recipes, categories, ratings, nutrition and photos; importing again skips recipes already there.
 
-## Offline, desktop and phone
+## Recommended for you
 
-Everything works offline: the cookbook is saved on the device, edits apply at once and wait in an outbox that syncs when you're back online. A change the server rejects (for example, someone edited the same recipe first) appears with **Keep mine**, **Save mine as a copy** and **Keep theirs**. Photos added offline upload with the next sync. See [Desktop and phone apps](SETUP.md#desktop-and-phone-apps) to build the Mac and iPhone apps.
+The home page suggests six to eight recipes: want-to-try recipes you haven't made, favorites you haven't cooked in a while, recipes your pantry mostly covers and recipes like a favorite, plus optional picks from YouTube, recipe-site feeds and a connected assistant. Outside picks can be saved as a draft or hidden for the household with **Not for us**. See [Recommended for you](SETUP.md#recommended-for-you) to turn on the outside picks.
+
+## Offline and on your phone
+
+Everything works offline: the cookbook is saved on the device, edits apply at once and wait in an outbox that syncs when you're back online. A change the server rejects (for example, someone edited the same recipe first) appears with **Keep mine**, **Save mine as a copy** and **Keep theirs**. Photos added offline upload with the next sync. On an iPhone, open the website in Safari and choose **Share → Add to Home Screen**; it opens full screen like an app, and Sync groceries works from there.
 
 ## MCP outside GPT Sites
 
@@ -53,7 +57,7 @@ For Claude Code, the repository's `.mcp.json` points at the production endpoint;
 
 Give the assistant a link (a recipe page, YouTube video, TikTok or Instagram post) and ask it to save the recipe, or use the **import_recipe_from_link** prompt. The server never calls an AI model: `fetch_recipe_source` returns the raw material (structured recipe data when the page has it, readable page text, the video description and transcript when available, image candidates and warnings), the assistant builds the recipe, and `save_recipe` or `save_recipe_draft` stores it. Pass `imageUrl` and CookBook keeps its own copy of the photo. YouTube transcripts are best effort, and Instagram and TikTok posts are often login-walled; the assistant then asks you to paste the caption.
 
-The server retains recipe search/read, pantry, plan, leftovers, availability, imports, and direct `update_recipe` edits. **`save_recipe` publishes to the recipe library; `save_recipe_draft` is review-only.** Saves no longer need the latest cookbook revision: each change is applied to the current cookbook, and only a change to the same record since you read it (`expectedUpdatedAt`) is reported as a conflict. The service-role key must never go to a client. The old Sites plugin no longer connects to this server.
+The server retains recipe search/read, pantry, plan, leftovers, availability, imports, and direct `update_recipe` edits. **`save_recipe` publishes to the recipe library; `save_recipe_draft` is review-only.** `add_recommendations` puts up to 10 https links (TikTok, YouTube or recipe sites) on the shared **Recommended for you** shelf without saving them as recipes. Saves no longer need the latest cookbook revision: each change is applied to the current cookbook, and only a change to the same record since you read it (`expectedUpdatedAt`) is reported as a conflict. The service-role key must never go to a client. The old Sites plugin no longer connects to this server.
 
 ## Validation
 
