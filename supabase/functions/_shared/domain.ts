@@ -130,6 +130,8 @@ export type State = {
         autoLeftovers?: boolean;
         // Your shop's aisle order for the shopping list.
         aisles?: string[];
+        // RSS/Atom feeds of recipe sites for "Recommended for you" (https only).
+        recommendationFeeds?: string[];
     };
 };
 export class DomainError extends Error {
@@ -137,6 +139,19 @@ export class DomainError extends Error {
     constructor(message: string, status = 400) { super(message); this.status = status; }
 }
 export const uid = () => crypto.randomUUID();
+export const MAX_RECOMMENDATION_FEEDS = 10;
+/** One https feed address per line; the Edge Function re-checks each address when it fetches. */
+export function recommendationFeeds(input: unknown): string[] {
+    const lines = [...new Set(clean(Array.isArray(input) ? input.join('\n') : input, 25000).split(/\s*\n\s*/).map(line => line.trim()).filter(Boolean))];
+    if (lines.length > MAX_RECOMMENDATION_FEEDS) throw new DomainError(`Enter up to ${MAX_RECOMMENDATION_FEEDS} feed addresses.`);
+    return lines.map(line => {
+        let url: URL;
+        try { url = new URL(line); } catch { throw new DomainError('Enter each feed as a full https:// address.'); }
+        if (url.protocol !== 'https:' || url.username || url.password || !url.hostname.includes('.') || line.length > 2000) throw new DomainError('Feed addresses must start with https:// and point to a public website.');
+        url.hash = '';
+        return url.href;
+    });
+}
 export const initialState = (): State => ({ recipes: [], pantry: [], plan: [], batches: [], shopping: [], shoppingWeek: '', menus: [], ingredients: [], drafts: [], movements: [], operations: [], settings: { categories: [...DEFAULT_CATEGORIES], servings: 2, weekStartsOn: 1, autoLeftovers: true } });
 export const clean = (v: unknown, max = 500): string => String(v ?? '').trim().slice(0, max);
 export function number(v: unknown, fallback = 0) { const n = Number(v); return Number.isFinite(n) ? n : fallback; }
