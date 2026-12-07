@@ -31,6 +31,21 @@ npx supabase functions deploy cookbook
 
 The hosted function receives `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` from Supabase's server environment. **Never put the service-role key in GitHub Pages, a `VITE_` variable, browser code, or an MCP client.**
 
+### Optional: YouTube video descriptions
+
+YouTube usually blocks its watch page for cloud servers, so without a key a YouTube import gets only the video title, channel and thumbnail. With a YouTube Data API key the importer reads the full video description (where most creators put the recipe) and uses it as the draft's source text:
+
+1. In the [Google Cloud console](https://console.cloud.google.com/), create a project (or pick one), enable **YouTube Data API v3**, and create an **API key** under *APIs & Services → Credentials*. Restrict the key to the YouTube Data API v3. The free daily quota is far more than a household needs (each import uses 1 unit of 10,000).
+2. Store it as a function secret and redeploy:
+
+```sh
+npx supabase secrets set YOUTUBE_API_KEY=YOUR_KEY
+npx supabase functions deploy cookbook
+```
+
+The key stays on the server: it is sent only to `www.googleapis.com` and never appears in drafts, warnings or error messages. Without it, imports still work and say when the description could not be read.
+
+
 ## 2. Configure email sign-in
 
 In Supabase Authentication settings:
