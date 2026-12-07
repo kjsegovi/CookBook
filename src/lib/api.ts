@@ -1,4 +1,4 @@
-import { nativeApp, requireClient, supabaseUrl, publishableKey } from './supabase';
+import { requireClient, supabaseUrl, publishableKey } from './supabase';
 import type { Delta, Snapshot } from '../../supabase/functions/_shared/state-patch.ts';
 import { SnapshotStore } from './snapshot-store';
 import { SnapshotCache } from './snapshot-cache';
@@ -164,9 +164,6 @@ export const photoSource = (reference: string, variant: PhotoVariant = 'thumbnai
 export async function downloadBackup() {
     const data = await request<unknown>('export');
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-    // Apps can't follow download links; the share sheet saves the file instead.
-    const file = new File([blob], 'cookbook-household.json', { type: 'application/json' });
-    if (nativeApp() && navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title: 'CookBook backup' }); return; }
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a'); link.href = url; link.download = 'cookbook-household.json'; link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);

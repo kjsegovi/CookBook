@@ -1,9 +1,0 @@
-{
-  "appId": "app.cookbook.mobile",
-  "appName": "CookBook",
-  "webDir": "dist",
-  "ios": {
-    "contentInset": "never",
-    "limitsNavigationsToAppBoundDomains": false
-  }
-}

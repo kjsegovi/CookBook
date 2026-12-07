@@ -7,7 +7,6 @@ import { cachedSnapshot, createSyncEngine, importRecipe, type Snapshot } from '@
 import { copyOfMine, describeProblem, keepMine, type Problem, type SyncEngine, type SyncStatus } from '@/lib/sync-engine';
 import Photo from './photo';
 import { publicAppUrl } from '@/lib/supabase';
-import { browseForRecipes, canBrowseForRecipes } from '@/lib/native';
 import { stableJson } from '../../supabase/functions/_shared/state-patch';
 import { cachedAvailability as availability, cachedInventory, recipeSearchText } from '../lib/recipe-index';
 import { Action, IconButton, SectionHead, Stars, type Commit } from './kitchen-ui';
@@ -295,7 +294,7 @@ function ImportForm({ busy, initialUrl, onImport, onText }: {
     initialUrl?: string;
     onImport: (s: string) => void;
     onText: () => void;
-}) { return <><p className="dialog-description">Paste a recipe-page or YouTube link. We’ll bring in the details and photo that are available, then you can review everything.</p><form onSubmit={e => { e.preventDefault(); onImport(field(new FormData(e.currentTarget), 'url')); }} className="form-stack"><label>Recipe or video link<input autoFocus required type="url" name="url" defaultValue={initialUrl} placeholder="https://…"/></label><Action disabled={busy} type="submit"><Link2 size={17}/>{busy ? 'Reading the source…' : 'Import recipe'}</Action></form>{canBrowseForRecipes() && <Action secondary type="button" onClick={() => { void browseForRecipes(); }}><Search size={17}/>Browse the web for a recipe</Action>}<div className="dialog-divider"><span>Have the recipe text instead?</span></div><Action secondary disabled={busy} onClick={onText}>Start a draft from text <ArrowRight size={17}/></Action><p className="muted">Video transcripts aren’t always accessible. You can paste one into the draft and ask your connected assistant to finish it.</p></>; }
+}) { return <><p className="dialog-description">Paste a recipe-page or YouTube link. We’ll bring in the details and photo that are available, then you can review everything.</p><form onSubmit={e => { e.preventDefault(); onImport(field(new FormData(e.currentTarget), 'url')); }} className="form-stack"><label>Recipe or video link<input autoFocus required type="url" name="url" defaultValue={initialUrl} placeholder="https://…"/></label><Action disabled={busy} type="submit"><Link2 size={17}/>{busy ? 'Reading the source…' : 'Import recipe'}</Action></form><div className="dialog-divider"><span>Have the recipe text instead?</span></div><Action secondary disabled={busy} onClick={onText}>Start a draft from text <ArrowRight size={17}/></Action><p className="muted">Video transcripts aren’t always accessible. You can paste one into the draft and ask your connected assistant to finish it.</p></>; }
 function PantryForm({ item, busy, commit, onDone }: {
     item?: PantryItem;
     busy: boolean;

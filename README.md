@@ -26,9 +26,9 @@ Opening the app can show a confirmed saved snapshot while checking its revision.
 
 Recipes have star ratings, several categories (nest them as `Dinner / Pasta`), up to 12 photos, linked “goes well with” recipes and nutrition per serving. **Menus** group recipes you make together and add them to the plan in one step. The meal plan has a month view: drag a meal to another day, or tap it and then the day. New shopping lists sort into aisles in your shop's order, and moving an item to another aisle is remembered. **Settings → Import from Paprika** reads a `.paprikarecipes` export on your device and imports recipes, categories, ratings, nutrition and photos; importing again skips recipes already there.
 
-## Offline, desktop and phone
+## Offline and on your phone
 
-Everything works offline: the cookbook is saved on the device, edits apply at once and wait in an outbox that syncs when you're back online. A change the server rejects (for example, someone edited the same recipe first) appears with **Keep mine**, **Save mine as a copy** and **Keep theirs**. Photos added offline upload with the next sync. See [Desktop and phone apps](SETUP.md#desktop-and-phone-apps) to build the Mac and iPhone apps.
+Everything works offline: the cookbook is saved on the device, edits apply at once and wait in an outbox that syncs when you're back online. A change the server rejects (for example, someone edited the same recipe first) appears with **Keep mine**, **Save mine as a copy** and **Keep theirs**. Photos added offline upload with the next sync. On an iPhone, open the website in Safari and choose **Share → Add to Home Screen**; it opens full screen like an app, and Sync groceries works from there.
 
 ## MCP outside GPT Sites
 

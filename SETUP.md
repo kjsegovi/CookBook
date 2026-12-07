@@ -132,43 +132,6 @@ The server negotiates MCP protocol versions 2025-03-26 through 2026-07-28 and of
 - **If sign-in fails because the client cannot register itself**, enable dynamic client registration under **Authentication → OAuth Server**, or register a public client for that client's redirect URI as described above. Whether each Claude client completes Supabase's OAuth flow still needs a live check.
 - **Fallback that always works on a Mac:** the stdio bridge `scripts/cookbook-mcp.mjs` keeps a refresh token in the Keychain (setup steps at the top of that file): `claude mcp add cookbook -e COOKBOOK_ANON_KEY=<publishable key> -- node /path/to/CookBook/scripts/cookbook-mcp.mjs`. In Claude Desktop, add the same command under `mcpServers` in its config file.
 
-## Desktop and phone apps
-
-Both apps wrap the same built website (`dist/`) and talk to the same Supabase project. Before building either one:
-
-1. Set `VITE_PUBLIC_APP_URL` in `.env.local` to the hosted website, so password-reset emails and the bookmarklet open the website rather than an app-only address.
-2. Add the apps' origins to the Edge Function allowlist: `npx supabase secrets set ALLOWED_ORIGINS=https://YOUR-SITE,tauri://localhost,capacitor://localhost`. Reminders sync from an app returns through `cookbook://` links, which the server accepts on its own.
-
-Both apps work offline like the website: recipes, plan and shopping list open without a connection, and edits sync when you're back online.
-
-### Mac (Tauri)
-
-Needs Rust (`rustup`) and the Xcode command-line tools.
-
-```sh
-npm run desktop:build
-```
-
-This writes `src-tauri/target/release/bundle/macos/CookBook.app` and a `.dmg`. `npm run desktop:dev` runs it against the Vite dev server. In the app, **Import a link → Browse the web for a recipe** opens a browser window with a **Save to CookBook** button; it sends only the page address back to the import dialog. `cookbook://import?url=…` links also open the import dialog. The build is unsigned: open it the first time with right-click → Open. Distributing it to other Macs without that warning needs an Apple Developer ID certificate and notarization (`bundle.macOS.signingIdentity` in `src-tauri/tauri.conf.json`).
-
-### iPhone and iPad (Capacitor)
-
-Needs full Xcode (not only the command-line tools) and an Apple Developer account to install beyond the free 7-day provisioning.
-
-```sh
-sudo xcode-select -s /Applications/Xcode.app
-npx cap add ios --packagemanager SPM
-npm run build && npx cap sync ios
-npx cap open ios
-```
-
-If `cap add` reports that CocoaPods is missing, install it (`brew install cocoapods`) or retry once Xcode is selected. In Xcode:
-
-- Under **Info → URL Types**, add the scheme `cookbook`, so Reminders sync and shared links return to the app.
-- For **Save to CookBook** in the share sheet, add a **Share Extension** target that reads the shared URL and opens `cookbook://import?url=<encoded link>`. The Shortcut described above works in the meantime.
-
-The app listens for `cookbook://` links in `src/lib/native.ts`.
-
 ## Release order for rebase sync
 
 `supabase/migrations/20261121000000_rebase_sync.sql` stops saves failing when anything else in the cookbook changed. Deploy in this order: `npx supabase db push`, then `npx supabase functions deploy cookbook`, then the website. Function signatures are unchanged, so tabs that are already open keep working during the rollout.
