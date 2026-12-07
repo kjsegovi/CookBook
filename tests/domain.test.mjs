@@ -150,3 +150,13 @@ test('meals move between days without leftovers coming before their cooking day'
     s = applyCommand(s, 'plan.move', { id: 'cook', date: '2026-11-26' }, 'move-0004');
     assert.deepEqual(s.plan.map(p => [p.id, p.date, p.slot]), [['cook', '2026-11-26', 'Dinner'], ['left', '2026-11-28', 'Lunch']]);
 });
+test('deleting a draft removes only that draft and keeps the library',()=>{
+    let {s,r}=base();
+    s=command(s,'draft.save',{id:'d1',recipe:{...blankRecipe(),title:'First import'},text:'',warnings:[]});
+    s=command(s,'draft.save',{id:'d2',recipe:{...blankRecipe(),title:'Second import'},text:'',warnings:[]});
+    s=command(s,'draft.delete',{id:'d1'});
+    assert.deepEqual(s.drafts.map(d=>d.id),['d2']);
+    assert.deepEqual(s.recipes.map(x=>x.id),[r.id]);
+    s=command(s,'draft.delete',{id:'missing'});
+    assert.deepEqual(s.drafts.map(d=>d.id),['d2']);
+});

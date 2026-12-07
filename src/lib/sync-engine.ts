@@ -223,7 +223,7 @@ export function copyOfMine(problem: Problem, state: State): unknown | null {
     return { ...rest, id: uid(), title: String(base.title).slice(0, 180) + ' (my version)' };
 }
 export const describeProblem = (problem: Problem) => ({
-    'recipe.update': 'Recipe edit', 'recipe.save': 'Recipe', 'recipe.delete': 'Recipe removal', 'draft.save': 'Draft', 'pantry.save': 'Pantry item', 'shopping.save': 'Shopping item',
+    'recipe.update': 'Recipe edit', 'recipe.save': 'Recipe', 'recipe.delete': 'Recipe removal', 'draft.save': 'Draft', 'draft.delete': 'Draft removal', 'pantry.save': 'Pantry item', 'shopping.save': 'Shopping item',
     'shopping.toggle': 'Checkmark', 'shopping.purchase': 'Purchases', 'plan.save': 'Planned meal', 'plan.delete': 'Planned meal removal', 'cook': 'Cooked meal', 'leftover.eat': 'Leftovers',
     'batch.update': 'Leftovers', 'settings.save': 'Settings', 'ingredient.save': 'Ingredient names',
 } as Record<string, string>)[problem.type] ?? 'Change';
