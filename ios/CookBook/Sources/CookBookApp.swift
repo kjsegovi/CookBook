@@ -1,0 +1,30 @@
+import SwiftUI
+
+@main
+struct CookBookApp: App {
+    @State private var kitchen = Kitchen()
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some Scene {
+        WindowGroup {
+            RootView()
+                .environment(kitchen)
+                .task { await kitchen.start() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await kitchen.refresh() } }
+        }
+    }
+}
+
+struct RootView: View {
+    @Environment(Kitchen.self) private var kitchen
+
+    var body: some View {
+        switch kitchen.phase {
+        case .starting: ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).background(.paper)
+        case .signedOut: SignInScreen()
+        case .open: LibraryScreen()
+        }
+    }
+}

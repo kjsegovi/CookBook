@@ -1,0 +1,77 @@
+# Generate the Xcode project with: xcodegen generate
+name: CookBook
+options:
+  deploymentTarget:
+    iOS: "27.1"
+configs:
+  Debug: debug
+  Local: debug
+  Release: release
+configFiles:
+  Debug: Config/Production.xcconfig
+  Local: Config/Local.xcconfig
+  Release: Config/Production.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    TARGETED_DEVICE_FAMILY: "1"
+    ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: YES
+    CODE_SIGN_STYLE: Automatic
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  CookBook:
+    type: application
+    platform: iOS
+    sources: [Sources]
+    settings:
+      base:
+        # Development installs stay apart from the TestFlight app, com.kjsegovi.cookbook.
+        PRODUCT_BUNDLE_IDENTIFIER: com.kjsegovi.cookbook.dev
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+      configs:
+        Release:
+          PRODUCT_BUNDLE_IDENTIFIER: com.kjsegovi.cookbook
+        Local:
+          PRODUCT_BUNDLE_IDENTIFIER: com.kjsegovi.cookbook.local
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: CookBook
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CookBookURL: $(COOKBOOK_URL)
+        CookBookKey: $(COOKBOOK_KEY)
+        UILaunchScreen: {}
+        ITSAppUsesNonExemptEncryption: false
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+  CookBookTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies:
+      - target: CookBook
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.kjsegovi.cookbook.tests
+schemes:
+  CookBook:
+    build:
+      targets: { CookBook: all }
+    run: { config: Debug }
+    archive: { config: Release }
+  CookBook Local:
+    build:
+      targets: { CookBook: all, CookBookTests: [test] }
+    run: { config: Local }
+    test:
+      config: Local
+      targets: [CookBookTests]

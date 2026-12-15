@@ -1,0 +1,4 @@
+// Public values only: the website ships the same address and publishable key.
+#include? "../../Local.xcconfig"
+COOKBOOK_URL = https:/$()/xnnomwmfjibtbgitnwcl.supabase.co
+COOKBOOK_KEY = sb_publishable_0EPyeOZiG7upy74LM5w9ZA_elioTTiq
