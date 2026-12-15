@@ -23,6 +23,9 @@ fun shortDate(date: String, weekday: Boolean = false): String {
     return if (weekday) WEEKDAYS[d.dayOfWeek.ordinal] + ", " + text else text
 }
 
+/** The short weekday of [date] (`YYYY-MM-DD`), as the website's `{ weekday: 'short' }`: "Mon". */
+fun weekdayShort(date: String): String = WEEKDAYS[LocalDate.parse(date).dayOfWeek.ordinal]
+
 /** `new Date().toISOString()`: UTC with milliseconds, for new records' `createdAt` and `updatedAt`. */
 fun isoNow(now: Instant = Clock.System.now()): String {
     val t = Instant.fromEpochMilliseconds(now.toEpochMilliseconds()).toLocalDateTime(TimeZone.UTC)

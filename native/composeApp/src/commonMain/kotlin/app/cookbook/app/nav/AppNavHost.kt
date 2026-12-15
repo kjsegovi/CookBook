@@ -46,6 +46,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import app.cookbook.app.AppViewModel
 import app.cookbook.app.importing.ImportDialog
+import app.cookbook.app.plan.PlanScreen
 import app.cookbook.app.recipes.LibraryScreen
 import app.cookbook.app.recipes.RecipeDetailScreen
 import app.cookbook.app.recipes.RecipeEditorScreen
@@ -193,7 +194,7 @@ fun AppNavHost(cookbook: Cookbook, app: AppViewModel, onSignIn: () -> Unit, navC
                         onBack = { navController.popBackStack() },
                     )
                 }
-                composable<Route.Plan> { Placeholder("A good week starts here.", "Plan a fresh meal, cook a bigger batch, save some for later.") }
+                composable<Route.Plan> { PlanScreen(cookbook, onOpenRecipe = { navController.navigate(Route.Recipe(it)) }) }
                 composable<Route.Menus> { Placeholder("Menus worth making again.", "Group recipes you make together and plan them in one step.") }
                 composable<Route.Pantry> { Placeholder("What’s in your kitchen", "A clear view of what you have, down to the last half bottle.") }
                 composable<Route.Shopping> { Placeholder("A little less to think about.", "Your week’s ingredients, minus what you already have.") }
