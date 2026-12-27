@@ -25,7 +25,7 @@ struct GoalsScreen: View {
             Form {
                 Section {
                     Button(kitchen.planner.saved.quiz == nil ? "Work out my goals" : "Work out my goals again", systemImage: "list.bullet.clipboard") { isAsking = true }
-                } footer: { Text("A few questions set your calories, macros, vitamins and minerals, and how your meals are planned.") }
+                } footer: { Text("A few questions set your calories, macros, vitamins, minerals and water, and how your meals are planned.") }
                 Section {
                     NumberField("Calories", value: $calories)
                     if calories != nil { NumberField("Up to (optional)", value: $caloriesAtMost) }

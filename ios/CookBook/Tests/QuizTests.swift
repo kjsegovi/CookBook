@@ -50,6 +50,11 @@ struct GoalQuizTests {
         let goals = quiz().result(keeping: old).goals
         #expect(goals?.waterMilliliters == 2000 && goals?.steps == 8000 && goals?.hidesWeight == true && goals?.caloriesAtMost == nil)
     }
+    @Test func waterIsSuggestedOnlyWhenThereIsNoGoal() {
+        func cups(_ formula: GoalQuiz.Formula) -> Double? { quiz { $0.formula = formula }.result().goals?.waterMilliliters.map { ($0 / 236.588).rounded() } }
+        #expect(cups(.female) == 9 && cups(.male) == 13 && cups(.between) == 11)
+        #expect(Units(Locale(identifier: "en_US")).volume(quiz().drinks).rounded() == 104)
+    }
     @Test func vitaminsFollowAge() {
         #expect(GoalQuiz.vitaminsAndMinerals(age: 30, .female)[.iron] == 18 && GoalQuiz.vitaminsAndMinerals(age: 51, .female)[.iron] == 8)
         #expect(GoalQuiz.vitaminsAndMinerals(age: 60, .female)[.calcium] == 1200 && GoalQuiz.vitaminsAndMinerals(age: 60, .male)[.calcium] == 1000 && GoalQuiz.vitaminsAndMinerals(age: 71, .male)[.calcium] == 1200)
