@@ -1,5 +1,5 @@
 \o /dev/null
--- Runs after 20261227000000_health_log.sql, on both the migrated and the fresh database.
+-- Runs after 20261228000000_exercise.sql, on both the migrated and the fresh database.
 create function pg_temp.check_true(condition boolean, message text) returns void language plpgsql as $$ begin if condition is distinct from true then raise exception 'Assertion failed: %', message; end if; end $$;
 create function pg_temp.expect_error(statement text, expected_state text) returns void language plpgsql as $$
 declare actual_state text;
@@ -9,6 +9,9 @@ begin
 end $$;
 create function pg_temp.food(id text, at timestamptz, name text default 'Soup', extra jsonb default '{}') returns jsonb language sql as $$
   select jsonb_build_array(jsonb_build_object('id',id,'kind','food','day','2027-01-14','changedAt',at,'data',jsonb_build_object('name',name,'meal','lunch','amounts',jsonb_build_object('calories',540))) || extra) $$;
+
+-- Earlier checks end the first person's session. Everyone starts signed in here.
+insert into auth.sessions(id,user_id) select id,id from auth.users on conflict (id) do nothing;
 
 -- Nobody reaches the tables, and only signed-in people reach the function.
 set role anon;
@@ -63,6 +66,15 @@ select pg_temp.expect_error(format('select public.sync_health_log(%L)',pg_temp.f
 select pg_temp.expect_error(format('select public.sync_health_log(%L)',pg_temp.food('a0000000-0000-4000-8000-000000000009',now(),'Soup','{"data":{"name":"Soup","meal":"lunch"}}')),'22023');
 select pg_temp.expect_error('select public.sync_health_log(''[{"id":"a0000000-0000-4000-8000-000000000009","kind":"drink","day":"2027-01-14","changedAt":"2026-01-01T00:00:00Z","data":{"name":"Water","countsAsWater":true,"amounts":{}}}]'')','22023');
 select pg_temp.expect_error('select public.sync_health_log(''{}'')','22023');
+-- Exercise needs a name and a length; its calories may be unknown.
+create function pg_temp.exercise(data jsonb) returns jsonb language sql as $$ select jsonb_build_array(jsonb_build_object('id','a0000000-0000-4000-8000-000000000005','kind','exercise','day','2027-01-14','changedAt',now(),'data',data)) $$;
+select pg_temp.check_true((select e->'data'->>'minutes' from jsonb_array_elements((public.sync_health_log(pg_temp.exercise('{"name":"Yoga","minutes":45,"calories":120}')))->'entries') e where e->>'id' like '%5') = '45', 'exercise is saved');
+select public.sync_health_log(pg_temp.exercise('{"name":"Yoga","minutes":30}'));
+select pg_temp.expect_error(format('select public.sync_health_log(%L)',pg_temp.exercise('{"name":"Yoga"}')),'22023');
+select pg_temp.expect_error(format('select public.sync_health_log(%L)',pg_temp.exercise('{"name":"Yoga","minutes":0}')),'22023');
+select pg_temp.expect_error(format('select public.sync_health_log(%L)',pg_temp.exercise('{"name":"Yoga","minutes":1500}')),'22023');
+select pg_temp.expect_error(format('select public.sync_health_log(%L)',pg_temp.exercise('{"name":"Yoga","minutes":30,"calories":"many"}')),'22023');
+select pg_temp.expect_error('select cookbook_private.sync_health(''00000000-0000-4000-8000-000000000002'',''[]'',null,0)','42501');
 -- One bad entry saves none of its batch.
 select pg_temp.expect_error(format('select public.sync_health_log(%L)',pg_temp.food('a0000000-0000-4000-8000-00000000000a',now()) || pg_temp.food('bad',now())),'22023');
 select pg_temp.check_true(not exists (select 1 from jsonb_array_elements((public.sync_health_log())->'entries') e where e->>'id' like '%00a'), 'a batch is saved whole or not at all');
@@ -78,7 +90,7 @@ select pg_temp.check_true(not ((public.sync_health_log('[]',null,(public.sync_he
 do $$ declare n int; at bigint := 0; seen int := 0; reply jsonb; begin
   for n in 1..6 loop perform public.sync_health_log((select jsonb_agg(jsonb_build_object('id',gen_random_uuid(),'kind','weight','day','2027-01-15','changedAt',now(),'data','{"kilograms":68}'::jsonb)) from generate_series(1,200))); end loop;
   loop reply := public.sync_health_log('[]',null,at); at := (reply->>'revision')::bigint; seen := seen + jsonb_array_length(reply->'entries'); exit when not (reply->>'more')::boolean; end loop;
-  if seen <> 1204 then raise exception 'Assertion failed: pages returned % entries', seen; end if;
+  if seen <> 1205 then raise exception 'Assertion failed: pages returned % entries', seen; end if;
 end $$;
 reset role;
 -- Deleting a login deletes its log.

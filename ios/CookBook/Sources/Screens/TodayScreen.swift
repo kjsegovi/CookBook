@@ -31,10 +31,11 @@ struct TodayScreen: View {
                     Label(problem, systemImage: "wifi.slash").font(.callout).foregroundStyle(.muted)
                 }
                 Section {
-                    DaySummary(totals: totals, goals: diary.log.goals.values, setGoal: { sheet = .goals })
+                    DaySummary(totals: totals, goals: kitchen.goals(on: day), setGoal: { sheet = .goals })
                     NavigationLink("Full nutrition") { NutritionScreen(title: day.title, totals: totals) }
                 }
                 WaterSection(totals: totals, goal: diary.log.goals.values.waterMilliliters, day: day, another: { sheet = .drink(day) }, edit: { sheet = .edit($0) })
+                MovementSection(day: day)
                 ForEach(Meal.allCases) { meal in
                     MealSection(meal: meal, entries: totals.entries.filter { $0.food?.meal == meal }, add: { sheet = .add(meal, day) }, edit: { sheet = .edit($0) })
                 }
@@ -88,11 +89,7 @@ private struct DaySummary: View {
     let setGoal: () -> Void
     @Environment(\.dynamicTypeSize) private var textSize
 
-    private var left: String? {
-        guard let goal = goals[.calories] else { return nil }
-        let left = goal - (totals.amounts[.calories] ?? 0)
-        return left > 0 ? "About \(Nutrient.calories.text(left)) left" : "Your bowl is full for today"
-    }
+    private var left: String? { goals.calorieLeftText(after: totals.amounts[.calories] ?? 0) }
     var body: some View {
         let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16)) : AnyLayout(HStackLayout(alignment: .center, spacing: 20))
         layout {
@@ -116,7 +113,7 @@ private struct DaySummary: View {
     }
     @ViewBuilder private var calories: some View {
         Text(Nutrient.calories.text(totals.amounts[.calories] ?? 0)).font(.heading(.title))
-        Text(goals[.calories].map { "of \(Nutrient.calories.text($0)) calories" } ?? "calories").font(.footnote).foregroundStyle(.muted)
+        Text(goals.calorieText.map { "of \($0) calories" } ?? "calories").font(.footnote).foregroundStyle(.muted)
     }
     private func macroRow(_ nutrient: Nutrient, _ color: Color) -> some View {
         HStack(spacing: 8) {

@@ -15,6 +15,9 @@ struct CookBookApp: App {
             if phase == .active {
                 Task { await kitchen.refresh() }
                 Task { await kitchen.diary.sync() }
+                Task { await kitchen.health.refresh() }
+                kitchen.health.send(kitchen.diary.log)
+                Task { if kitchen.phase == .open { await WaterReminder.plan(for: kitchen.diary.log) } }
             }
         }
     }

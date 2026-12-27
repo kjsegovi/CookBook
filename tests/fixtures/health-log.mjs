@@ -1,6 +1,6 @@
 // In-memory stand-ins for the preview: the private log's database function, and
 // made-up foods in the shape USDA and Open Food Facts answer with.
-const kinds = ['food', 'drink', 'weight'];
+const kinds = ['food', 'drink', 'weight', 'exercise'];
 export function healthLogs() {
     const accounts = new Map(), refuse = message => ({ data: null, error: { code: '22023', message, status: 400 } });
     return (account, { changes = [], new_goals = null, since = 0 } = {}) => {

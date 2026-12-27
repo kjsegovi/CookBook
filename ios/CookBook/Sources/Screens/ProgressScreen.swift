@@ -29,7 +29,7 @@ struct ProgressScreen: View {
                     .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
                 if !goals.hidesWeight {
                     Section {
-                        WeightChart(weights: diary.weights, first: first, goal: goals.weightKilograms)
+                        WeightChart(weights: kitchen.weights, first: first, goal: goals.weightKilograms)
                         Button("Add weight", systemImage: "plus") { isAddingWeight = true }
                     } header: { Text("Weight") } footer: { Text("Day-to-day changes are normal. The line is the part to follow. You can hide weight in Goals and privacy.") }
                 }

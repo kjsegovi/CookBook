@@ -90,21 +90,33 @@ enum Barcode {
 
 /// Drinks to log without searching. The numbers are typical ones for 100 ml.
 struct CommonDrink: Identifiable, Hashable, Sendable {
+    enum Milk: String, CaseIterable, Identifiable, Sendable {
+        case none = "None", splash = "A splash", more = "More"
+        var id: String { rawValue }
+        /// How much of the cup is milk.
+        fileprivate var milliliters: Double { switch self { case .none: 0; case .splash: 30; case .more: 90 } }
+    }
     let name: String, symbol: String, milliliters: Double, countsAsWater: Bool
     fileprivate let per100: [Nutrient: Double]
+    var takesMilk = false
     var id: String { name }
-    func logged(_ milliliters: Double, countsAsWater: Bool, at date: Date = .now) -> LoggedDrink {
-        LoggedDrink(name: name, milliliters: milliliters, countsAsWater: countsAsWater, amounts: Amounts(per100).scaled(by: milliliters / 100), loggedAt: date)
+    /// The amount is the whole cup, with the milk in it.
+    func logged(_ milliliters: Double, countsAsWater: Bool, milk: Milk = .none, at date: Date = .now) -> LoggedDrink {
+        let poured = takesMilk ? min(milk.milliliters, milliliters) : 0
+        var amounts = Amounts(per100).scaled(by: (milliliters - poured) / 100)
+        if poured > 0 { amounts.add(Amounts(Self.milk).scaled(by: poured / 100)) }
+        return LoggedDrink(name: poured > 0 ? name.prefix { $0 != "," } + " with milk" : name, milliliters: milliliters, countsAsWater: countsAsWater, amounts: amounts, loggedAt: date)
     }
+    private static let milk: [Nutrient: Double] = [.calories: 50, .protein: 3.4, .carbs: 4.9, .fat: 1.9, .sugar: 4.9]
     static let water = CommonDrink(name: "Water", symbol: "waterbottle", milliliters: 250, countsAsWater: true, per100: [:])
     static let all: [CommonDrink] = [
         water,
-        CommonDrink(name: "Coffee, black", symbol: "cup.and.saucer", milliliters: 240, countsAsWater: true, per100: [.calories: 1, .caffeine: 40]),
-        CommonDrink(name: "Tea, no sugar", symbol: "mug", milliliters: 240, countsAsWater: true, per100: [.calories: 1, .caffeine: 20]),
-        CommonDrink(name: "Milk, 2%", symbol: "drop", milliliters: 240, countsAsWater: true, per100: [.calories: 50, .protein: 3.4, .carbs: 4.9, .fat: 1.9, .sugar: 4.9]),
+        CommonDrink(name: "Coffee, black", symbol: "cup.and.saucer", milliliters: 240, countsAsWater: true, per100: [.calories: 1, .caffeine: 40], takesMilk: true),
+        CommonDrink(name: "Tea, no sugar", symbol: "mug", milliliters: 240, countsAsWater: true, per100: [.calories: 1, .caffeine: 20], takesMilk: true),
+        CommonDrink(name: "Milk, 2%", symbol: "drop", milliliters: 240, countsAsWater: true, per100: milk),
         CommonDrink(name: "Orange juice", symbol: "takeoutbag.and.cup.and.straw", milliliters: 240, countsAsWater: false, per100: [.calories: 46, .protein: 0.7, .carbs: 10.6, .fat: 0.2, .sugar: 8.6]),
         CommonDrink(name: "Cola", symbol: "bubbles.and.sparkles", milliliters: 355, countsAsWater: false, per100: [.calories: 42, .carbs: 10.6, .sugar: 10.6, .caffeine: 9]),
-        CommonDrink(name: "Beer", symbol: "wineglass", milliliters: 355, countsAsWater: false, per100: [.calories: 43, .protein: 0.5, .carbs: 3.6]),
-        CommonDrink(name: "Wine", symbol: "wineglass", milliliters: 150, countsAsWater: false, per100: [.calories: 84, .protein: 0.1, .carbs: 2.7]),
+        CommonDrink(name: "Beer", symbol: "wineglass", milliliters: 355, countsAsWater: false, per100: [.calories: 43, .protein: 0.5, .carbs: 3.6, .alcohol: 3.9]),
+        CommonDrink(name: "Wine", symbol: "wineglass", milliliters: 150, countsAsWater: false, per100: [.calories: 84, .protein: 0.1, .carbs: 2.7, .alcohol: 9.5]),
     ]
 }

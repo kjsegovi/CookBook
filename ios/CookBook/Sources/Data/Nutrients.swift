@@ -4,11 +4,11 @@ import Foundation
 enum Nutrient: String, CaseIterable, Identifiable, Sendable {
     case calories, protein, carbs, fat, fiber, sugar, saturatedFat, monounsaturatedFat, polyunsaturatedFat, cholesterol, sodium
     case potassium, calcium, iron, magnesium, phosphorus, zinc, copper, manganese, selenium
-    case vitaminA, vitaminC, vitaminD, vitaminE, vitaminK, thiamin, riboflavin, niacin, vitaminB6, folate, vitaminB12, caffeine
+    case vitaminA, vitaminC, vitaminD, vitaminE, vitaminK, thiamin, riboflavin, niacin, vitaminB6, folate, vitaminB12, caffeine, alcohol
 
     var id: String { rawValue }
     static let macros: [Nutrient] = [.protein, .carbs, .fat]
-    static let label: [Nutrient] = [.saturatedFat, .monounsaturatedFat, .polyunsaturatedFat, .cholesterol, .sodium, .fiber, .sugar, .caffeine]
+    static let label: [Nutrient] = [.saturatedFat, .monounsaturatedFat, .polyunsaturatedFat, .cholesterol, .sodium, .fiber, .sugar, .caffeine, .alcohol]
     static let vitaminsAndMinerals: [Nutrient] = [
         .vitaminA, .vitaminC, .vitaminD, .vitaminE, .vitaminK, .thiamin, .riboflavin, .niacin, .vitaminB6, .folate, .vitaminB12,
         .potassium, .calcium, .iron, .magnesium, .phosphorus, .zinc, .copper, .manganese, .selenium,
@@ -48,12 +48,13 @@ enum Nutrient: String, CaseIterable, Identifiable, Sendable {
         case .folate: "Folate"
         case .vitaminB12: "Vitamin B12"
         case .caffeine: "Caffeine"
+        case .alcohol: "Alcohol"
         }
     }
     var unit: String {
         switch self {
         case .calories: ""
-        case .protein, .carbs, .fat, .fiber, .sugar, .saturatedFat, .monounsaturatedFat, .polyunsaturatedFat: "g"
+        case .protein, .carbs, .fat, .fiber, .sugar, .saturatedFat, .monounsaturatedFat, .polyunsaturatedFat, .alcohol: "g"
         case .selenium, .vitaminA, .vitaminD, .vitaminK, .folate, .vitaminB12: "mcg"
         default: "mg"
         }

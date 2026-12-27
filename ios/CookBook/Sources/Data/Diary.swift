@@ -17,6 +17,8 @@ final class Diary {
     @ObservationIgnored private var retry: Task<Void, Never>?
     /// The saved sign-in stopped working while the log was being sent.
     @ObservationIgnored var whenSignedOut: () -> Void = {}
+    /// The log changed, here or on another device.
+    @ObservationIgnored var whenChanged: () -> Void = {}
 
     init(server: CookbookServer, files: LogFiles = LogFiles()) { (self.server, self.files) = (server, files) }
 
@@ -77,6 +79,7 @@ final class Diary {
         guard account != nil else { return }
         edit(&log)
         write()
+        whenChanged()
         Task { await sync() }
     }
     private func write() {
@@ -109,6 +112,7 @@ final class Diary {
                 guard account == self.account, !Task.isCancelled else { return }
                 log.apply(reply, sent: batch, goals: goals)
                 write()
+                whenChanged()
                 problem = nil
                 if reply.more || log.unsentCount > 0 { isSyncWanted = true }
             } catch {
@@ -151,6 +155,7 @@ struct DayTotals: Identifiable, Sendable {
     let day: Day, entries: [LogEntry]
     let amounts: Amounts, waterMilliliters: Double
     var id: Day { day }
+    var exercises: [LoggedExercise] { entries.compactMap(\.exercise) }
 
     init(day: Day, entries: [LogEntry]) {
         (self.day, self.entries) = (day, entries)

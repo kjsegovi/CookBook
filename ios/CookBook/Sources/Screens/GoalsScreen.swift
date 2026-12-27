@@ -4,11 +4,14 @@ struct GoalsScreen: View {
     @Environment(Kitchen.self) private var kitchen
     @Environment(\.dismiss) private var dismiss
     @State private var calories: Double?
+    @State private var caloriesAtMost: Double?
+    @State private var remindsWater = WaterReminder.isOn
     @State private var protein: Double?
     @State private var carbs: Double?
     @State private var fat: Double?
     @State private var water: Double?
     @State private var weight: Double?
+    @State private var steps: Double?
     @State private var showsWeight = true
     @State private var isAskingToSignOut = false
     private let units = Units()
@@ -18,20 +21,29 @@ struct GoalsScreen: View {
             Form {
                 Section {
                     NumberField("Calories", value: $calories)
+                    if calories != nil { NumberField("Up to (optional)", value: $caloriesAtMost) }
                     NumberField("Protein", value: $protein, unit: "g")
                     NumberField("Carbs", value: $carbs, unit: "g")
                     NumberField("Fat", value: $fat, unit: "g")
                     NumberField("Water", value: $water, unit: units.volumeName)
+                    NumberField("Steps", value: $steps)
                     if showsWeight { NumberField("Weight", value: $weight, unit: units.weightName) }
                     Toggle("Show weight", isOn: $showsWeight)
                 } header: { Text("My goals") } footer: { Text("Every goal is optional, for each day. If you’re not sure what suits you, a doctor or dietitian can help you choose.") }
+                Section {
+                    Toggle("Remind me to drink water", isOn: $remindsWater)
+                } footer: { Text("A quiet note now and then between 10 and 7, only when you haven’t logged a drink for a while and your water goal isn’t met.") }
+                Section { NavigationLink { AppleHealthScreen() } label: { Label("Apple Health", systemImage: "heart") } } footer: { Text("Steps, workouts and weight can come in, and what you log can go out.") }
                 Section("Shared at home") {
                     Label("Recipes and their calories", systemImage: "book")
                     Label("Week plan, pantry and groceries", systemImage: "calendar")
                 }
                 Section("Only you see") {
                     Label("Food, drinks and water", systemImage: "lock")
-                    Label("Weight and goals", systemImage: "lock")
+                    Label("Exercise, weight and goals", systemImage: "lock")
+                }
+                Section("Never leaves this phone") {
+                    Label("Steps, workouts and weight read from Apple Health", systemImage: "iphone")
                 }
                 Section {
                     Link("USDA FoodData Central", destination: URL(string: "https://fdc.nal.usda.gov/")!)
@@ -54,24 +66,32 @@ struct GoalsScreen: View {
             .confirmsSignOut($isAskingToSignOut)
         }
         .onAppear(perform: load)
+        .onChange(of: remindsWater) { _, on in
+            guard on != WaterReminder.isOn else { return }
+            Task { remindsWater = await WaterReminder.turn(on: on, log: kitchen.diary.log) }
+        }
     }
 
     private func load() {
         let goals = kitchen.diary.log.goals.values
         (calories, protein, carbs, fat) = (goals[.calories], goals[.protein], goals[.carbs], goals[.fat])
+        caloriesAtMost = goals.caloriesAtMost
         water = goals.waterMilliliters.map { units.volume($0).rounded() }
         weight = goals.weightKilograms.map { (units.weight($0) * 10).rounded() / 10 }
         showsWeight = !goals.hidesWeight
+        steps = goals.steps
     }
     private func save() {
         var goals = kitchen.diary.log.goals.values
         goals[.calories] = calories
+        goals.caloriesAtMost = calories == nil ? nil : caloriesAtMost
         goals[.protein] = protein
         goals[.carbs] = carbs
         goals[.fat] = fat
         goals.waterMilliliters = water.map(units.milliliters)
         goals.weightKilograms = weight.map(units.kilograms)
         goals.hidesWeight = !showsWeight
+        goals.steps = steps
         kitchen.diary.save(goals)
         dismiss()
     }

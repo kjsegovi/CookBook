@@ -3,3 +3,4 @@
 build/
 /Local.xcconfig
 Info.plist
+CookBook.entitlements

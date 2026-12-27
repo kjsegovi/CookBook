@@ -69,7 +69,11 @@ struct SavedLog: Codable, Equatable, Sendable {
     private(set) var goals = LogReply.Goal(changedAt: Date(timeIntervalSince1970: 0), values: Goals())
     private(set) var revision = 0
     private var unsent: Set<UUID> = [], removals: [Removal] = [], goalsUnsent = false
+    /// Set once everything the server holds has been read. Optional, because older copies don't have it.
+    private var hasReadAll: Bool?
 
+    /// True when an entry missing here was really removed, and isn't just still on its way.
+    var isComplete: Bool { hasReadAll == true }
     var changes: [LogChange] { removals.map(LogChange.init) + entries.filter { unsent.contains($0.id) }.map(LogChange.init) }
     var unsentGoals: LogReply.Goal? { goalsUnsent ? goals : nil }
     var unsentCount: Int { unsent.count + removals.count + (goalsUnsent ? 1 : 0) }
@@ -118,6 +122,7 @@ struct SavedLog: Codable, Equatable, Sendable {
         if !gone.isEmpty { entries.removeAll { gone.contains($0.id) } }
         if let goals = reply.goals, !goalsUnsent { self.goals = goals }
         revision = reply.revision
+        if !reply.more { hasReadAll = true }
     }
     /// Stops sending something the server will never accept. An entry stays on this phone.
     mutating func giveUp(on id: UUID?) {

@@ -88,7 +88,7 @@ struct SavedLogTests {
     @Test func takesInOtherDevicesChanges() throws {
         var log = SavedLog()
         let one = UUID(), two = UUID()
-        log.apply(try reply(2, row(one, "One"), row(two, "Two"), #"{"id":"x","kind":"exercise","deleted":false}"#), sent: [], goals: nil)
+        log.apply(try reply(2, row(one, "One"), row(two, "Two"), #"{"id":"x","kind":"mood","deleted":false}"#), sent: [], goals: nil)
         #expect(log.entries.compactMap { $0.food?.name } == ["One", "Two"], "a kind this version doesn’t know is skipped")
         log.apply(try reply(4, #"{"id":"\#(one.uuidString)","kind":"food","day":"2027-01-15","deleted":true,"changedAt":"2027-01-16T00:00:00Z","data":{}}"#, row(two, "Two again")), sent: [], goals: nil)
         #expect(log.entries.compactMap { $0.food?.name } == ["Two again"] && log.unsentCount == 0)

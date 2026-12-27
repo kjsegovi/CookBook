@@ -92,15 +92,30 @@ struct LoggedWeight: Codable, Equatable, Sendable {
     var loggedAt: Date?
 }
 
+struct LoggedExercise: Codable, Equatable, Sendable {
+    enum Effort: String, Codable, CaseIterable, Identifiable, Sendable {
+        case easy, medium, hard
+        var id: String { rawValue }
+        var name: String { rawValue.capitalized }
+    }
+    var name: String, minutes: Double
+    /// Missing when nobody knows.
+    var calories: Double?
+    var effort: Effort?
+    /// When it started.
+    var loggedAt: Date?
+}
+
 struct LogEntry: Codable, Equatable, Identifiable, Sendable {
-    enum Kind: String, Codable, Sendable { case food, drink, weight }
+    enum Kind: String, Codable, Sendable { case food, drink, weight, exercise }
     enum Details: Equatable, Sendable {
-        case food(LoggedFood), drink(LoggedDrink), weight(LoggedWeight)
+        case food(LoggedFood), drink(LoggedDrink), weight(LoggedWeight), exercise(LoggedExercise)
         var kind: Kind {
             switch self {
             case .food: .food
             case .drink: .drink
             case .weight: .weight
+            case .exercise: .exercise
             }
         }
     }
@@ -112,7 +127,8 @@ struct LogEntry: Codable, Equatable, Identifiable, Sendable {
     var food: LoggedFood? { if case .food(let food) = details { food } else { nil } }
     var drink: LoggedDrink? { if case .drink(let drink) = details { drink } else { nil } }
     var weight: LoggedWeight? { if case .weight(let weight) = details { weight } else { nil } }
-    var loggedAt: Date { food?.loggedAt ?? drink?.loggedAt ?? weight?.loggedAt ?? changedAt }
+    var exercise: LoggedExercise? { if case .exercise(let exercise) = details { exercise } else { nil } }
+    var loggedAt: Date { food?.loggedAt ?? drink?.loggedAt ?? weight?.loggedAt ?? exercise?.loggedAt ?? changedAt }
     var amounts: Amounts { food?.amounts ?? drink?.amounts ?? Amounts() }
 
     private enum Keys: CodingKey { case id, kind, day, changedAt, data }
@@ -125,6 +141,7 @@ struct LogEntry: Codable, Equatable, Identifiable, Sendable {
         case .food: details = .food(try c.decode(LoggedFood.self, forKey: .data))
         case .drink: details = .drink(try c.decode(LoggedDrink.self, forKey: .data))
         case .weight: details = .weight(try c.decode(LoggedWeight.self, forKey: .data))
+        case .exercise: details = .exercise(try c.decode(LoggedExercise.self, forKey: .data))
         }
     }
     func encode(to encoder: Encoder) throws {
@@ -137,6 +154,7 @@ struct LogEntry: Codable, Equatable, Identifiable, Sendable {
         case .food(let food): try c.encode(food, forKey: .data)
         case .drink(let drink): try c.encode(drink, forKey: .data)
         case .weight(let weight): try c.encode(weight, forKey: .data)
+        case .exercise(let exercise): try c.encode(exercise, forKey: .data)
         }
     }
 }
@@ -158,7 +176,23 @@ struct Goals: Codable, Equatable, Sendable {
         get { self[nutrient.rawValue] }
         set { self[nutrient.rawValue] = newValue }
     }
+    /// The top of the range, for someone who'd rather aim between two numbers.
+    var caloriesAtMost: Double? { get { self["caloriesAtMost"] } set { self["caloriesAtMost"] = newValue } }
+    var calorieText: String? {
+        self[.calories].map { goal in Nutrient.calories.text(goal) + (caloriesAtMost.map { $0 > goal ? " to " + Nutrient.calories.text($0) : "" } ?? "") }
+    }
+    /// What is left of the calorie goal, in a few plain words.
+    func calorieLeftText(after eaten: Double) -> String? {
+        guard let goal = self[.calories] else { return nil }
+        let most = max(caloriesAtMost ?? goal, goal)
+        if eaten >= most { return "Your bowl is full for today" }
+        if eaten >= goal { return "You’re in your range" }
+        return "About \(Nutrient.calories.text(goal - eaten))" + (most > goal ? " to \(Nutrient.calories.text(most - eaten))" : "") + " left"
+    }
     var waterMilliliters: Double? { get { self["water"] } set { self["water"] = newValue } }
     var weightKilograms: Double? { get { self["weight"] } set { self["weight"] = newValue } }
+    var steps: Double? { get { self["steps"] } set { self["steps"] = newValue } }
+    /// Off unless chosen: a workout doesn't change the food goal by itself.
+    var countsExercise: Bool { get { self["countsExercise"] != nil } set { self["countsExercise"] = newValue ? 1 : nil } }
     var hidesWeight: Bool { get { self["hidesWeight"] != nil } set { self["hidesWeight"] = newValue ? 1 : nil } }
 }

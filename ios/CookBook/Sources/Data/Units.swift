@@ -15,6 +15,8 @@ struct Units: Sendable {
     func volumeText(_ milliliters: Double) -> String { volume(milliliters).formatted(.number.precision(.fractionLength(0))) + " " + volumeName }
     func weightText(_ kilograms: Double) -> String { weight(kilograms).formatted(.number.precision(.fractionLength(1))) + " " + weightName }
 
+    func distanceText(_ meters: Double) -> String { (meters / (isUS ? 1609.344 : 1000)).formatted(.number.precision(.fractionLength(1))) + (isUS ? " mi" : " km") }
+
     /// The three sizes on the water buttons, in milliliters.
     var glasses: [(name: String, milliliters: Double)] {
         isUS ? [("Glass", milliliters(8)), ("Can", milliliters(12)), ("Bottle", milliliters(16))] : [("Glass", 250), ("Can", 330), ("Bottle", 500)]

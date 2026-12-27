@@ -19,6 +19,8 @@ final class Kitchen {
 
     /// This person's own log. Never part of the shared cookbook.
     let diary: Diary
+    /// What this iPhone shares with Apple Health. Nothing read from it leaves the phone.
+    let health: HealthLink
     @ObservationIgnored let photos: PhotoStore
     @ObservationIgnored private let keeper: SessionKeeper
     @ObservationIgnored let server: CookbookServer
@@ -28,13 +30,20 @@ final class Kitchen {
     @ObservationIgnored private var refreshing: Task<Void, Never>?
 
     init(backend: Backend = .current, transport: any Transport = WebTransport(), vault: any SessionVault = KeychainVault(),
-         files: CookbookFiles = CookbookFiles(), logs: LogFiles = LogFiles(), photoFolder: URL? = nil) {
+         files: CookbookFiles = CookbookFiles(), logs: LogFiles = LogFiles(), photoFolder: URL? = nil,
+         healthStore: any HealthStore = AppleHealth()) {
         let keeper = SessionKeeper(backend: backend, transport: transport, vault: vault)
         let server = CookbookServer(backend: backend, transport: transport, keeper: keeper)
         (self.keeper, self.server) = (keeper, server)
-        diary = Diary(server: server, files: logs)
+        let diary = Diary(server: server, files: logs), health = HealthLink(store: healthStore, folder: logs.folder)
+        (self.diary, self.health) = (diary, health)
         photos = photoFolder.map { PhotoStore(server: server, transport: transport, folder: $0) } ?? PhotoStore(server: server, transport: transport)
         self.files = files
+        diary.whenChanged = { [weak diary, weak health] in
+            guard let diary else { return }
+            health?.send(diary.log)
+            Task { await WaterReminder.plan(for: diary.log) }
+        }
         diary.whenSignedOut = { [weak self] in Task { await self?.refresh() } }
     }
 
@@ -50,6 +59,7 @@ final class Kitchen {
     /// Signing out on purpose removes this account's recipes, photos and log from the phone.
     func signOut() async {
         let account = userID
+        _ = await WaterReminder.turn(on: false, log: SavedLog())
         close(saying: nil)
         if let account {
             files.remove(account)
@@ -64,8 +74,10 @@ final class Kitchen {
         email = session.email
         let files = files
         await diary.open(session.userID)
+        health.open(session.userID)
         if let copy = await Self.load(files, session.userID) { await show(copy) }
         phase = .open
+        health.send(diary.log)
         async let log: Void = diary.sync()
         await refresh()
         await log
@@ -73,6 +85,7 @@ final class Kitchen {
     private func close(saying message: String?) {
         refreshing?.cancel()
         diary.close()
+        health.close()
         (refreshing, userID, saved) = (nil, nil, nil)
         library = RecipeLibrary()
         (email, hasCookbook, isRefreshing, problem) = ("", false, false, message)
