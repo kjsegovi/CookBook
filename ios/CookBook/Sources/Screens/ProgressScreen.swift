@@ -64,6 +64,11 @@ struct UsualDay {
     }
 }
 
+/// From `first` through today, with half a day of room at each end.
+private func chartDates(from first: Day) -> ClosedRange<Date> {
+    first.date.addingTimeInterval(-43_200)...Day.today.date.addingTimeInterval(43_200)
+}
+
 private struct WeightChart: View {
     let weights: [DayWeight], first: Day, goal: Double?
     private let units = Units()
@@ -80,6 +85,7 @@ private struct WeightChart: View {
                     ForEach(trend) { LineMark(x: .value("Day", $0.day.date), y: .value("Average", units.weight($0.kilograms))).foregroundStyle(Color.accent) }
                     if let goal { RuleMark(y: .value("Goal", units.weight(goal))).lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4])).foregroundStyle(Color.muted) }
                 }
+                .chartXScale(domain: chartDates(from: first))
                 .chartYScale(domain: .automatic(includesZero: false))
                 .frame(height: 200)
             }
@@ -111,7 +117,7 @@ private struct CalorieChart: View {
                         .annotation(position: .top, alignment: .trailing) { Text("Your goal, \(Nutrient.calories.text(goal))").font(.caption).foregroundStyle(.muted) }
                 }
             }
-            .chartXScale(domain: first.date.addingTimeInterval(-43_200)...Day.today.date.addingTimeInterval(43_200))
+            .chartXScale(domain: chartDates(from: first))
             .frame(height: 200)
             .padding(.vertical, 4)
         }

@@ -301,7 +301,7 @@ struct TypedFoodScreen: View {
         }
         .scrollContentBackground(.hidden)
         .background(.paper)
-        .navigationTitle("Add calories yourself")
+        .navigationTitle(old == nil ? "Add calories yourself" : "Change calories")
         .navigationBarTitleDisplayMode(.inline)
     }
     private func save() {

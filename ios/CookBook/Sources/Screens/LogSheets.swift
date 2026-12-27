@@ -149,7 +149,7 @@ private struct FoodEditor: View {
             }
             .wideAction()
             .disabled((count ?? 0) <= 0)
-            RemoveButton(entry: entry)
+            Section { RemoveButton(entry: entry) }
         }
     }
 }
@@ -187,7 +187,7 @@ private struct DrinkEditor: View {
             }
             .wideAction()
             .disabled(milliliters <= 0 || milliliters > 20_000)
-            RemoveButton(entry: entry)
+            Section { RemoveButton(entry: entry) }
         }
     }
 }
@@ -217,7 +217,7 @@ private struct WeightEditor: View {
             }
             .wideAction()
             .disabled(!units.isWeight(amount))
-            RemoveButton(entry: entry)
+            Section { RemoveButton(entry: entry) }
         }
     }
 }
