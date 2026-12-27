@@ -7,22 +7,30 @@ struct DinnerChoice: Codable, Equatable, Identifiable, Sendable {
     var id: String { recipeId }
 }
 /// What the server suggests. Nothing here is on the plan yet.
-struct WeekSuggestion: Decodable, Equatable, Sendable {
-    struct Dinner: Decodable, Equatable, Identifiable, Sendable {
-        var date: Day, kind: String, choice: DinnerChoice
-        /// Set for a leftover: portions already cooked, or an earlier dinner in this list.
+struct WeekSuggestion: Codable, Equatable, Sendable {
+    struct Dinner: Codable, Equatable, Identifiable, Sendable {
+        var date: Day, slot: String, kind: String, choice: DinnerChoice
+        /// Set for a leftover: portions already cooked, or an earlier meal of the same kind in this list.
         var batchId: String?, leftoverOf: Day?
         var cookServings: Double, eatServings: Double, swaps: [DinnerChoice]
-        var id: Day { date }
+        var id: String { date.text + slot }
         var isLeftover: Bool { kind == "leftover" }
-        private enum Keys: CodingKey { case date, kind, batchId, leftoverOf, cookServings, eatServings, swaps }
+        private enum Keys: CodingKey { case date, slot, kind, batchId, leftoverOf, cookServings, eatServings, swaps }
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: Keys.self)
             choice = try DinnerChoice(from: decoder)
             date = try c.decode(Day.self, forKey: .date); kind = try c.decode(String.self, forKey: .kind)
+            slot = try c.decodeIfPresent(String.self, forKey: .slot) ?? "Dinner"
             batchId = try c.decodeIfPresent(String.self, forKey: .batchId); leftoverOf = try c.decodeIfPresent(Day.self, forKey: .leftoverOf)
             cookServings = try c.decode(Double.self, forKey: .cookServings); eatServings = try c.decode(Double.self, forKey: .eatServings)
             swaps = try c.decode([DinnerChoice].self, forKey: .swaps)
+        }
+        func encode(to encoder: Encoder) throws {
+            try choice.encode(to: encoder)
+            var c = encoder.container(keyedBy: Keys.self)
+            try c.encode(date, forKey: .date); try c.encode(slot, forKey: .slot); try c.encode(kind, forKey: .kind)
+            try c.encodeIfPresent(batchId, forKey: .batchId); try c.encodeIfPresent(leftoverOf, forKey: .leftoverOf)
+            try c.encode(cookServings, forKey: .cookServings); try c.encode(eatServings, forKey: .eatServings); try c.encode(swaps, forKey: .swaps)
         }
     }
     var dinners: [Dinner], note: String
@@ -33,35 +41,72 @@ struct WeekSuggestion: Decodable, Equatable, Sendable {
         return dinner.swaps.filter { !used.contains($0.recipeId) }
     }
     /// Puts another recipe on a day. Its leftovers follow when it makes enough, and go when it doesn't.
-    mutating func swap(_ date: Day, to choice: DinnerChoice, recipeServings: Double) {
-        guard let index = dinners.firstIndex(where: { $0.date == date }) else { return }
+    mutating func swap(_ id: Dinner.ID, to choice: DinnerChoice, recipeServings: Double) {
+        guard let index = dinners.firstIndex(where: { $0.id == id }) else { return }
         // Someone who swaps out leftovers cooks that day instead.
         let old = dinners[index].isLeftover ? nil : dinners[index].choice, eat = dinners[index].eatServings, cook = max(eat, recipeServings)
+        let date = dinners[index].date, slot = dinners[index].slot
         (dinners[index].kind, dinners[index].batchId, dinners[index].leftoverOf) = ("cook", nil, nil)
         (dinners[index].choice, dinners[index].cookServings) = (choice, cook)
         dinners[index].swaps.removeAll { $0.recipeId == choice.recipeId || $0.recipeId == old?.recipeId }
         // The first pick can come back.
-        if let old { dinners[index].swaps.append(old) }
+        if let old, old.recipeId != choice.recipeId { dinners[index].swaps.append(old) }
         var spare = cook - eat
         dinners.removeAll { dinner in
-            guard dinner.leftoverOf == date else { return false }
+            guard dinner.leftoverOf == date, dinner.slot == slot else { return false }
             spare -= dinner.eatServings
             return spare < -0.000001
         }
-        for later in dinners.indices where dinners[later].leftoverOf == date {
+        for later in dinners.indices where dinners[later].leftoverOf == date && dinners[later].slot == slot {
             dinners[later].choice = choice
             dinners[later].choice.why = "Leftovers from the day you cook it."
         }
     }
-    /// Leaves a day open, with any leftovers that would have come from it.
-    mutating func skip(_ date: Day) { dinners.removeAll { $0.date == date || $0.leftoverOf == date } }
+    /// Leaves a meal open, with any leftovers that would have come from it.
+    mutating func skip(_ id: Dinner.ID) {
+        guard let gone = dinners.first(where: { $0.id == id }) else { return }
+        dinners.removeAll { $0.id == id || ($0.leftoverOf == gone.date && $0.slot == gone.slot) }
+    }
+    /// Drops days that passed, meals planned meanwhile and recipes that are gone.
+    mutating func tidy(_ library: RecipeLibrary, today: Day) {
+        let taken = Set(library.plan.map { $0.date + $0.slot })
+        for dinner in dinners where dinner.date < today || taken.contains(dinner.id) || (library.byID[dinner.choice.recipeId] == nil && dinner.batchId == nil) { skip(dinner.id) }
+        let batches = Dictionary(library.batches.map { ($0.id, $0.remaining) }, uniquingKeysWith: { _, last in last })
+        dinners.removeAll { dinner in dinner.batchId.map { (batches[$0] ?? 0) <= 0 } ?? false }
+        for index in dinners.indices { dinners[index].swaps.removeAll { library.byID[$0.recipeId] == nil } }
+    }
 
     struct Meal: Encodable, Equatable, Sendable {
-        let date: Day, slot = "Dinner", kind: String, recipeId: String, batchId: String?, leftoverOf: Day?, cookServings: Double, eatServings: Double
-        private enum CodingKeys: CodingKey { case date, slot, kind, recipeId, batchId, leftoverOf, cookServings, eatServings }
+        let date: Day, slot: String, kind: String, recipeId: String, batchId: String?, leftoverOf: Day?, cookServings: Double, eatServings: Double
     }
     var meals: [Meal] {
-        dinners.map { Meal(date: $0.date, kind: $0.kind, recipeId: $0.choice.recipeId, batchId: $0.batchId, leftoverOf: $0.leftoverOf, cookServings: $0.cookServings, eatServings: $0.eatServings) }
+        dinners.map { Meal(date: $0.date, slot: $0.slot, kind: $0.kind, recipeId: $0.choice.recipeId, batchId: $0.batchId, leftoverOf: $0.leftoverOf, cookServings: $0.cookServings, eatServings: $0.eatServings) }
+    }
+}
+extension DinnerChoice {
+    /// A recipe the person picked themselves.
+    init(_ recipe: Recipe) {
+        self.init(recipeId: recipe.id, title: recipe.title, image: recipe.images.first ?? "", calories: recipe.nutrition?.calories, protein: recipe.nutrition?.protein,
+                  estimated: recipe.nutrition?.estimated ?? false, cookedBefore: false, missing: 0, why: "Your pick.")
+    }
+}
+
+/// A recipe found on a website or in a video. It isn't in the cookbook until someone saves it.
+struct RecipeIdea: Decodable, Hashable, Identifiable, Sendable {
+    var url: String, title: String, from: String, why: String, isVideo: Bool
+    var calories: Double?, protein: Double?, minutes: Double?
+    var id: String { url }
+    private enum Keys: CodingKey { case url, title, from, source, why, reason, author, calories, protein, minutes }
+    /// Reads Claude's finds and the picks the website already collects.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        url = try c.decode(String.self, forKey: .url); title = try c.decode(String.self, forKey: .title)
+        let source = try c.decodeIfPresent(String.self, forKey: .source) ?? ""
+        isVideo = source == "youtube" || source == "tiktok"
+        let author = try c.decodeIfPresent(String.self, forKey: .author) ?? "", host = URL(string: url)?.host()?.replacing(/^www\./, with: "") ?? ""
+        from = try c.decodeIfPresent(String.self, forKey: .from) ?? (author.isEmpty ? host : author)
+        why = try c.decodeIfPresent(String.self, forKey: .why) ?? c.decodeIfPresent(String.self, forKey: .reason) ?? ""
+        calories = try c.decodeIfPresent(Double.self, forKey: .calories); protein = try c.decodeIfPresent(Double.self, forKey: .protein); minutes = try c.decodeIfPresent(Double.self, forKey: .minutes)
     }
 }
 
@@ -70,14 +115,41 @@ private struct CommandInput<Payload: Encodable>: Encodable {
     private enum CodingKeys: CodingKey { case type, id, response, payload }
 }
 extension CookbookServer {
-    func suggestWeek(from day: Day, days: Int, goals: Goals) async throws -> WeekSuggestion {
-        struct Wanted: Encodable { let calories: Double?, caloriesAtMost: Double?, protein: Double? }
-        struct Input: Encodable { let from: Day, days: Int, goals: Wanted }
-        let input = Input(from: day, days: days, goals: Wanted(calories: goals[.calories], caloriesAtMost: goals.caloriesAtMost, protein: goals[.protein]))
-        let data = try await post("functions/v1/cookbook/planner/suggest", try JSONEncoder().encode(input), explains: true)
-        guard let answer = try? JSONDecoder().decode(WeekSuggestion.self, from: data) else { throw ServerError.unreadable }
+    private struct WantedGoals: Encodable {
+        let calories: Double?, caloriesAtMost: Double?, protein: Double?, carbs: Double?, fat: Double?, fiber: Double?, sodium: Double?
+        init(_ goals: Goals) {
+            (calories, caloriesAtMost, protein, carbs) = (goals[.calories], goals.caloriesAtMost, goals[.protein], goals[.carbs])
+            (fat, fiber, sodium) = (goals[.fat], goals[.fiber], goals[.sodium])
+        }
+    }
+    func suggestWeek(from day: Day, days: Int, goals: Goals, choices: PlanChoices) async throws -> WeekSuggestion {
+        struct Input: Encodable { let from: Day, days: Int, goals: WantedGoals, slots: [String], avoid: [String], servings: Double }
+        return try await planner("planner/suggest", Input(from: day, days: days, goals: WantedGoals(goals), slots: choices.slots, avoid: choices.avoid, servings: choices.servings), WeekSuggestion.self)
+    }
+    /// The best saved recipes for one meal, whatever is planned there now.
+    func suggestRecipes(for slot: String, on day: Day, goals: Goals, choices: PlanChoices, except used: [String]) async throws -> [DinnerChoice] {
+        struct Input: Encodable { let from: Day, days = 1, goals: WantedGoals, slots: [String], avoid: [String], exclude: [String], servings: Double, fresh = true; enum CodingKeys: CodingKey { case from, days, goals, slots, avoid, exclude, servings, fresh } }
+        let week = try await planner("planner/suggest", Input(from: day, goals: WantedGoals(goals), slots: [slot], avoid: choices.avoid, exclude: used, servings: choices.servings), WeekSuggestion.self)
+        return week.dinners.first.map { [$0.choice] + $0.swaps } ?? []
+    }
+    /// Claude looks for recipes on the web and on YouTube. It gets what one meal should hold and what to leave out.
+    func findRecipes(for slot: String, goals: Goals, choices: PlanChoices, wish: String) async throws -> [RecipeIdea] {
+        struct Wanted: Encodable { let calories: Double?, protein: Double? }
+        struct Input: Encodable { let slot: String, goals: Wanted, avoid: [String], wish: String }
+        struct Answer: Decodable { let ideas: [RecipeIdea] }
+        return try await planner("planner/discover", Input(slot: slot, goals: Wanted(calories: goals[.calories], protein: goals[.protein]), avoid: choices.avoid, wish: wish), Answer.self, timeout: 90).ideas
+    }
+    /// Recipes and videos the cookbook already collects for "Recommended for you".
+    func recommendations() async throws -> [RecipeIdea] {
+        struct Answer: Decodable { let recommendations: [RecipeIdea] }
+        return try await planner("recommendations/refresh", [String: String](), Answer.self, timeout: 40).recommendations
+    }
+    func planner<Answer: Decodable>(_ path: String, _ input: some Encodable, _ type: Answer.Type, timeout: TimeInterval = 20) async throws -> Answer {
+        let data = try await post("functions/v1/cookbook/" + path, try JSONEncoder().encode(input), explains: true, timeout: timeout)
+        guard let answer = try? JSONDecoder().decode(Answer.self, from: data) else { throw ServerError.unreadable }
         return answer
     }
+    static func explain(_ error: any Error) -> String { (error as? ServerError)?.message ?? ServerError.offline.message }
     /// One change to the shared cookbook. Sending the same id again never makes it twice.
     func command(_ type: String, id: String = UUID().uuidString, _ payload: some Encodable & Sendable) async throws {
         _ = try await post("functions/v1/cookbook/command", try JSONEncoder().encode(CommandInput(type: type, id: id, payload: payload)), explains: true)

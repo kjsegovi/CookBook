@@ -22,7 +22,10 @@ struct CookBookApp: App {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 kitchen.glances.takeWaiting()
-                Task { await kitchen.refresh() }
+                Task {
+                    await kitchen.refresh()
+                    await kitchen.planWeek()
+                }
                 Task { await kitchen.diary.sync() }
                 Task { await kitchen.health.refresh() }
                 kitchen.health.send(kitchen.diary.log)

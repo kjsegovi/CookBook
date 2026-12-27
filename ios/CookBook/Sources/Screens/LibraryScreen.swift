@@ -33,6 +33,7 @@ private struct RecipeList: View {
     @Binding var search: RecipeSearch
     @Binding var selection: String?
     @State private var isAskingToSignOut = false
+    @State private var isAdding = false
 
     var body: some View {
         let results = search.results(in: kitchen.library)
@@ -58,11 +59,13 @@ private struct RecipeList: View {
         .refreshable { await kitchen.refresh() }
         .toolbar {
             ToolbarItem(placement: .primaryAction) { FilterMenu(search: $search, categories: kitchen.library.categories) }
+            ToolbarItem(placement: .primaryAction) { Button("New recipe", systemImage: "plus") { isAdding = true } }
             ToolbarItem(placement: .secondaryAction) {
                 Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right") { isAskingToSignOut = true }
             }
         }
         .confirmsSignOut($isAskingToSignOut)
+        .sheet(isPresented: $isAdding) { NewRecipeSheet { selection = $0.id; isAdding = false } }
     }
 
     @ViewBuilder private var emptyMessage: some View {
@@ -70,7 +73,7 @@ private struct RecipeList: View {
             if kitchen.isRefreshing { ProgressView("Opening your cookbook…") }
             else { Button("Try again", systemImage: "arrow.clockwise") { Task { await kitchen.refresh() } }.buttonStyle(.bordered) }
         } else if kitchen.library.recipes.isEmpty {
-            ContentUnavailableView("No recipes yet", systemImage: "book", description: Text("Recipes you add on the website show up here."))
+            ContentUnavailableView("No recipes yet", systemImage: "book", description: Text("Add one from a link, or write your own."))
         } else if search.hasFilters {
             ContentUnavailableView {
                 Label("No matching recipes", systemImage: "magnifyingglass")

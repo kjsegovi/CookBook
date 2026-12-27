@@ -23,6 +23,8 @@ final class Kitchen {
     let health: HealthLink
     /// What Claude may use, and what it changed.
     let claude: ClaudeLink
+    /// Each week's set of meals, kept on this phone until the person uses it.
+    let planner: MealPlanner
     /// The widgets and the watch.
     @ObservationIgnored let glances: GlanceLink
     @ObservationIgnored let photos: PhotoStore
@@ -41,6 +43,7 @@ final class Kitchen {
         (self.keeper, self.server) = (keeper, server)
         let diary = Diary(server: server, files: logs), health = HealthLink(store: healthStore, folder: logs.folder)
         (self.diary, self.health) = (diary, health)
+        planner = MealPlanner(server: server, folder: logs.folder)
         glances = GlanceLink(box: glanceBox)
         claude = ClaudeLink(server: server, health: health)
         photos = photoFolder.map { PhotoStore(server: server, transport: transport, folder: $0) } ?? PhotoStore(server: server, transport: transport)
@@ -75,9 +78,11 @@ final class Kitchen {
     func signOut() async {
         let account = userID
         _ = await WaterReminder.turn(on: false, log: SavedLog())
+        _ = await WeekReminder.turn(on: false, firstWeekday: 1)
         close(saying: nil)
         if let account {
             files.remove(account)
+            planner.remove(account)
             await diary.remove(account)
         }
         await photos.removeAll()
@@ -90,6 +95,7 @@ final class Kitchen {
         let files = files
         await diary.open(session.userID)
         health.open(session.userID)
+        planner.open(session.userID)
         if let copy = await Self.load(files, session.userID) { await show(copy) }
         phase = .open
         glances.takeWaiting()
@@ -99,6 +105,12 @@ final class Kitchen {
         async let log: Void = diary.sync()
         await refresh()
         await log
+        await planWeek()
+    }
+    /// Makes this week's set of meals when it is time, from recipes and goals that are up to date.
+    func planWeek() async {
+        guard phase == .open, hasCookbook, problem == nil else { return }
+        await planner.prepareIfNeeded(goals: diary.log.goals.values)
     }
     private func close(saying message: String?) {
         refreshing?.cancel()
@@ -106,6 +118,7 @@ final class Kitchen {
         diary.close()
         health.close()
         claude.close()
+        planner.close()
         (refreshing, userID, saved) = (nil, nil, nil)
         library = RecipeLibrary()
         (email, hasCookbook, isRefreshing, problem) = ("", false, false, message)
