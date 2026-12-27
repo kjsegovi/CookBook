@@ -43,6 +43,9 @@ struct QuizScreen: View {
                 Button(isLast ? "Save and plan my meals" : "Next", action: next).wideAction().disabled(!canGoOn)
             }
             .id(step)
+            .contentMargins(.top, 0, for: .scrollContent)
+            .listSectionSpacing(.compact)
+            .scrollDismissesKeyboard(.immediately)
             .scrollContentBackground(.hidden)
             .background(.paper)
             .navigationTitle(title)
@@ -151,28 +154,40 @@ private struct Choice: View {
 
 private struct BodyQuestions: View {
     @Binding var quiz: GoalQuiz
+    @State private var feet: Double?
+    @State private var inches: Double?
     private let units = Units()
 
+    init(quiz: Binding<GoalQuiz>) {
+        _quiz = quiz
+        guard let centimeters = quiz.wrappedValue.centimeters else { return }
+        let total = (centimeters / 2.54 * 10).rounded() / 10, whole = (total / 12).rounded(.down)
+        _feet = State(initialValue: whole)
+        _inches = State(initialValue: ((total - whole * 12) * 10).rounded() / 10)
+    }
     var body: some View {
         Section {
             NumberField("Age", value: $quiz.age)
             if units.isUS {
-                NumberField("Height, feet", value: Binding(get: { feet }, set: { set(feet: $0, inches: inches) }), unit: "ft")
-                NumberField("and inches", value: Binding(get: { inches }, set: { set(feet: feet, inches: $0) }), unit: "in")
+                NumberField("Height", value: $feet, unit: "ft")
+                NumberField("and", value: $inches, unit: "in")
             } else { NumberField("Height", value: $quiz.centimeters, unit: "cm") }
             NumberField("Weight", value: weight(\.kilograms), unit: units.weightName)
-            if quiz.aim != .keep { NumberField("Goal weight (optional)", value: weight(\.goalKilograms), unit: units.weightName) }
+            if quiz.aim != .keep { NumberField("Goal weight", value: weight(\.goalKilograms), unit: units.weightName) }
         }
+        .onChange(of: feet, setHeight)
+        .onChange(of: inches, setHeight)
         Section {
             Picker("Formula", selection: $quiz.formula) { ForEach(GoalQuiz.Formula.allCases) { Text($0.name).tag($0) } }.pickerStyle(.segmented)
             if quiz.formula != .male { Toggle("Pregnant or breastfeeding", isOn: $quiz.isPregnantOrNursing) }
         } header: { Text("Which numbers fit your body?") } footer: { Text("The formula and the vitamin tables were made for female and male bodies. “In between” takes the middle.") }
         .onChange(of: quiz.formula) { if quiz.formula == .male { quiz.isPregnantOrNursing = false } }
     }
-    private var totalInches: Double? { quiz.centimeters.map { ($0 / 2.54 * 10).rounded() / 10 } }
-    private var feet: Double? { totalInches.map { ($0 / 12).rounded(.down) } }
-    private var inches: Double? { totalInches.map { (($0 - ($0 / 12).rounded(.down) * 12) * 10).rounded() / 10 } }
-    private func set(feet: Double?, inches: Double?) { quiz.centimeters = feet == nil && inches == nil ? nil : ((feet ?? 0) * 12 + (inches ?? 0)) * 2.54 }
+    /// Feet and inches as typed. The answer is kept in centimeters.
+    private func setHeight() {
+        guard units.isUS, let feet else { if units.isUS { quiz.centimeters = nil }; return }
+        quiz.centimeters = (feet * 12 + (inches ?? 0)) * 2.54
+    }
     private func weight(_ key: WritableKeyPath<GoalQuiz, Double?>) -> Binding<Double?> {
         Binding(get: { quiz[keyPath: key].map { (units.weight($0) * 10).rounded() / 10 } }, set: { quiz[keyPath: key] = $0.map(units.kilograms) })
     }

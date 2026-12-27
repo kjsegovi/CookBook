@@ -78,7 +78,7 @@ struct PlanScreen: View {
         return HStack {
             Button { path.append(meal.recipeId) } label: {
                 DinnerRow(title: recipe?.title ?? "A saved meal", photo: recipe?.images.first,
-                          detail: [meal.slot, meal.done ? "Done" : meal.kind == "leftover" ? "Leftovers" : "Cook \(meal.cookServings.servingsText)", recipe?.nutrition?.calories.map { "\(Nutrient.calories.text($0)) calories a serving" }].compactMap(\.self).joined(separator: ", "))
+                          detail: [meal.slot, meal.done ? "done" : meal.kind == "leftover" ? "leftovers" : "cook \(meal.cookServings.servingsText)", recipe?.nutrition?.calories.map { "\(Nutrient.calories.text($0)) calories a serving" }].compactMap(\.self).joined(separator: ", "))
             }
             .buttonStyle(.plain)
             if !meal.done { Button("Change") { sheet = .meal(MealSpot(day: day, slot: meal.slot, place: .planned(meal))) }.buttonStyle(.borderless).accessibilityLabel("Change \(meal.slot.lowercased()), \(day.title)") }
@@ -173,9 +173,9 @@ struct WeekScreen: View {
                         ForEach(fresh.prefix(4)) { idea in Button { opening = idea } label: { IdeaRow(idea: idea) }.buttonStyle(.plain) }
                         Button("Find new recipes with Claude", systemImage: "sparkles") { isFinding = true }
                     } header: { Text("Try something new") } footer: { Text("From recipe sites and videos. You check a recipe first, then choose its day.") }
-                    Button(isSaving ? "Adding…" : "Use this plan", action: save).wideAction().disabled(isSaving)
-                    Text("Everyone at home will see it. Calories are for one serving.").font(.footnote).foregroundStyle(.muted).listRowBackground(Color.clear)
-                    Button("Not this week") { kitchen.planner.finish(); dismiss() }.frame(maxWidth: .infinity).listRowBackground(Color.clear).disabled(isSaving)
+                    Button(isSaving ? "Adding…" : "Use this plan", action: save).wideAction().disabled(isSaving).listRowSeparator(.hidden)
+                    Text("Everyone at home will see it. Calories are for one serving.").font(.footnote).foregroundStyle(.muted).listRowBackground(Color.clear).listRowSeparator(.hidden)
+                    Button("Not this week") { kitchen.planner.finish(); dismiss() }.frame(maxWidth: .infinity).listRowBackground(Color.clear).listRowSeparator(.hidden).disabled(isSaving)
                 } else { Text("Nothing is waiting. You can ask for new suggestions on the Plan page.").foregroundStyle(.muted) }
             }
             .scrollContentBackground(.hidden)

@@ -29,7 +29,7 @@ struct NewRecipeScreen: View {
                 NavigationLink("Read this link") { OpenLinkScreen(link: url ?? link, category: category, saved: saved) }.disabled(url == nil)
             } header: { Text("From a link") } footer: { Text("A recipe page, or a YouTube, TikTok or Instagram video.") }
             Section {
-                TextField("Paste a recipe", text: $words, axis: .vertical).lineLimit(3...8)
+                LinesField("Recipe text", example: "Paste a recipe", text: $words)
                 NavigationLink("Have Claude sort it out") { ReadTextScreen(text: words, category: category, saved: saved) }.disabled(words.trimmingCharacters(in: .whitespacesAndNewlines).count < 40)
             } header: { Text("From text") } footer: { Text("The text you paste is sent to Claude, made by Anthropic, and nothing else.") }
             Section { NavigationLink("Write it yourself") { RecipeEditor(draft: .blank(category: category), saved: saved) } }
@@ -120,6 +120,12 @@ struct RecipeEditor: View {
     private enum Work { case saving, reading, discarding }
 
     private var isMissingRecipe: Bool { draft.ingredients.isEmpty || draft.steps.isEmpty }
+    private var canRead: Bool { isMissingRecipe && draft.source.count >= 40 }
+    /// The server's advice about pasting into the website doesn't help here.
+    private var warnings: [String] {
+        let useful = draft.warnings.filter { !$0.contains("connected assistant") }
+        return useful.isEmpty && !draft.warnings.isEmpty && isMissingRecipe ? ["The recipe couldn’t be read from this link. You can type it in, or go back and paste its text."] : useful
+    }
     private var categories: [String] {
         let own = kitchen.library.categories
         return (draft.category.isEmpty || own.contains(draft.category) ? [] : [draft.category]) + own
@@ -127,13 +133,13 @@ struct RecipeEditor: View {
     var body: some View {
         Form {
             if let problem { Label(problem, systemImage: "exclamationmark.circle").font(.callout).foregroundStyle(.muted) }
-            if isMissingRecipe, draft.source.count >= 40 {
+            if canRead {
                 Section {
                     Button(working == .reading ? "Claude is reading it…" : "Have Claude read the recipe", systemImage: "sparkles", action: read)
                 } footer: { Text("This link has the recipe only in its description or captions. That text is sent to Claude, made by Anthropic, and nothing else.") }
             }
-            if !draft.warnings.isEmpty {
-                Section("Please check") { ForEach(draft.warnings, id: \.self) { Text($0).font(.callout) } }
+            if !canRead, !warnings.isEmpty {
+                Section("Please check") { ForEach(warnings, id: \.self) { Text($0).font(.callout) } }
             }
             Section {
                 TextField("Name", text: $draft.title, axis: .vertical).font(.heading(.title3))
@@ -142,13 +148,13 @@ struct RecipeEditor: View {
                 NumberField("Preparation", value: $draft.prepMinutes, unit: "min")
                 NumberField("Cooking", value: $draft.cookMinutes, unit: "min")
             }
-            Section { TextField("2 cups rice, rinsed", text: $draft.ingredients, axis: .vertical).lineLimit(4...).accessibilityLabel("Ingredients") } header: { Text("Ingredients") } footer: { Text("One on each line, with the amount first.") }
-            Section { TextField("Rinse the rice.", text: $draft.steps, axis: .vertical).lineLimit(4...).accessibilityLabel("Steps") } header: { Text("Steps") } footer: { Text("One on each line.") }
+            Section { LinesField("Ingredients", example: "2 cups rice, rinsed", text: $draft.ingredients) } header: { Text("Ingredients") } footer: { Text("One on each line, with the amount first.") }
+            Section { LinesField("Steps", example: "Rinse the rice.", text: $draft.steps) } header: { Text("Steps") } footer: { Text("One on each line.") }
             Section {
                 NumberField("Calories", value: $draft.calories)
                 NumberField("Protein", value: $draft.protein, unit: "g")
             } header: { Text("One serving, if you know it") } footer: { Text("Meals are matched to your goals with these. You can also work them out from the ingredients later, on the recipe’s page.") }
-            Section("Your kitchen notes") { TextField("Notes", text: $draft.notes, axis: .vertical) }
+            Section("Your kitchen notes") { LinesField("Notes", example: "Notes", text: $draft.notes) }
             if !draft.source.isEmpty { Section { DisclosureGroup("What the source said") { Text(draft.source).font(.footnote).textSelection(.enabled) } } }
             if let link = draft.recipe.sourceLink { Section { Link(destination: link) { Label(link.host() ?? "Original", systemImage: "link") } } }
             Button(working == .saving ? "Saving…" : "Save recipe", action: save).wideAction().disabled(!draft.canSave)
@@ -159,9 +165,10 @@ struct RecipeEditor: View {
             }
         }
         .disabled(working != nil)
+        .scrollDismissesKeyboard(.immediately)
         .scrollContentBackground(.hidden)
         .background(.paper)
-        .navigationTitle("Check the recipe")
+        .navigationTitle(draft.recipe.title.isEmpty && draft.source.isEmpty ? "New recipe" : "Check the recipe")
         .navigationBarTitleDisplayMode(.inline)
         .interactiveDismissDisabled(working != nil)
     }
@@ -241,11 +248,34 @@ struct IdeaRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(idea.title).font(.headline)
-            Label(idea.from, systemImage: idea.isVideo ? "play.rectangle" : "globe").font(.footnote).foregroundStyle(.muted)
+            HStack(spacing: 5) {
+                Image(systemName: idea.isVideo ? "play.rectangle" : "globe").accessibilityHidden(true)
+                Text(idea.from)
+            }
+            .font(.footnote).foregroundStyle(.muted)
             let facts = [idea.calories.map { "\(Nutrient.calories.text($0)) calories" }, idea.protein.map { "\(Nutrient.protein.text($0)) protein" }, idea.minutes.map(\.minutesText)].compactMap(\.self)
             if !facts.isEmpty { Text(facts.joined(separator: ", ")).font(.footnote).foregroundStyle(.muted) }
             if !idea.why.isEmpty { Text(idea.why).font(.footnote) }
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// A box for several lines. In a text field, Return would close the keyboard instead of starting the next line.
+struct LinesField: View {
+    let name: String, example: String
+    @Binding var text: String
+    init(_ name: String, example: String, text: Binding<String>) { (self.name, self.example, _text) = (name, example, text) }
+
+    var body: some View {
+        TextEditor(text: $text)
+            .frame(minHeight: 96)
+            .scrollDisabled(true)
+            .scrollContentBackground(.hidden)
+            .padding(.horizontal, -5)
+            .overlay(alignment: .topLeading) {
+                if text.isEmpty { Text(example).foregroundStyle(.tertiary).padding(.top, 8).allowsHitTesting(false).accessibilityHidden(true) }
+            }
+            .accessibilityLabel(name)
     }
 }
