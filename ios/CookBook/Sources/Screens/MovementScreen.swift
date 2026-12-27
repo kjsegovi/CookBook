@@ -252,7 +252,7 @@ struct AppleHealthScreen: View {
                 Text("Sending starts with the day you turn it on. What the app adds is marked as its own, so it never comes back in and counts twice. If you fix or remove a meal here, it’s fixed in Apple Health too.")
             }
             Section {
-                Text("What comes in from Apple Health stays on this phone. It isn’t sent to your account or anyone else.").font(.callout)
+                Text(kitchen.claude.access?.movement == true ? "What comes in from Apple Health stays on this phone, except steps and workouts, because you let Claude see them. You can turn that off in Goals and privacy, under Claude." : "What comes in from Apple Health stays on this phone. It isn’t sent to your account or anyone else.").font(.callout)
                 Text("To see or change what you allowed, open the Health app, tap your picture, then Apps, then HealthyTracking.").font(.callout).foregroundStyle(.muted)
             }
         }

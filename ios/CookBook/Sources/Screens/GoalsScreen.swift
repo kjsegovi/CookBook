@@ -42,15 +42,23 @@ struct GoalsScreen: View {
                     Label("Food, drinks and water", systemImage: "lock")
                     Label("Exercise, weight and goals", systemImage: "lock")
                 }
-                Section("Never leaves this phone") {
-                    Label("Steps, workouts and weight read from Apple Health", systemImage: "iphone")
+                Section {
+                    if kitchen.claude.access?.movement == true { Label("Weight read from Apple Health", systemImage: "iphone") }
+                    else { Label("Steps, workouts and weight read from Apple Health", systemImage: "iphone") }
+                    Label("Photos of your meals", systemImage: "camera")
+                } header: { Text("Never leaves this phone") } footer: {
+                    if kitchen.claude.access?.movement == true { Text("Steps and workouts are copied to your account while you let Claude see them.") }
                 }
+                Section {
+                    NavigationLink { ClaudeScreen() } label: { Label("Claude", systemImage: "bubble.left.and.text.bubble.right") }
+                } footer: { Text("Choose what Claude can use, and undo what it changed.") }
                 Section {
                     Link("USDA FoodData Central", destination: URL(string: "https://fdc.nal.usda.gov/")!)
                     Link("Open Food Facts", destination: URL(string: "https://world.openfoodfacts.org/")!)
                 } header: { Text("Where food facts come from") } footer: {
                     Text("A lookup sends only the words or barcode you’re looking for. Open Food Facts data is available under the Open Database License.")
                 }
+                Section { Link("Privacy", destination: Backend.website.appending(path: "privacy.html")) }
                 Section {
                     Button("Sign out", role: .destructive) { isAskingToSignOut = true }
                 } footer: { Text("Signed in as \(kitchen.email)") }

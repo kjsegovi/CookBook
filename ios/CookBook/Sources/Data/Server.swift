@@ -244,7 +244,7 @@ struct CookbookServer: Sendable {
         return answer
     }
 
-    private func post(_ path: String, _ body: Data, explains: Bool = false, timeout: TimeInterval = 20) async throws -> Data {
+    func post(_ path: String, _ body: Data, explains: Bool = false, timeout: TimeInterval = 20) async throws -> Data {
         var token = try await keeper.token()
         for attempt in 0..<2 {
             var request = URLRequest(url: backend.url.appending(path: path))

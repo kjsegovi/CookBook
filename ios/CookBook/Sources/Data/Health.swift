@@ -92,6 +92,8 @@ final class HealthLink {
     /// Why the last question or save didn't work, if it didn't.
     private(set) var problem: String?
     private(set) var hasLooked = false
+    /// True when the last look really read the steps and workouts. A locked phone can't.
+    private(set) var isRead = false
 
     /// Something new was read from Apple Health.
     @ObservationIgnored var whenRead: () -> Void = {}
@@ -115,7 +117,7 @@ final class HealthLink {
     /// What was sent is remembered, so signing in again doesn't send it twice.
     func close() {
         sending?.cancel()
-        (account, sending, waiting, problem, hasLooked) = (nil, nil, nil, nil, false)
+        (account, sending, waiting, problem, hasLooked, isRead) = (nil, nil, nil, nil, false, false)
         (record, steps, workouts, weights) = (HealthRecord(), [:], [], [])
     }
 
@@ -148,6 +150,7 @@ final class HealthLink {
         if let steps = new.steps { self.steps = steps }
         if let workouts = new.workouts { self.workouts = workouts }
         if let weights = new.weights { self.weights = weights }
+        isRead = new.steps != nil && new.workouts != nil
         hasLooked = true
         whenRead()
     }

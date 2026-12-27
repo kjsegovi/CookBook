@@ -19,8 +19,10 @@ final class Kitchen {
 
     /// This person's own log. Never part of the shared cookbook.
     let diary: Diary
-    /// What this iPhone shares with Apple Health. Nothing read from it leaves the phone.
+    /// What this iPhone shares with Apple Health. Nothing read from it leaves the phone, unless the person lets Claude see steps and workouts.
     let health: HealthLink
+    /// What Claude may use, and what it changed.
+    let claude: ClaudeLink
     /// The widgets and the watch.
     @ObservationIgnored let glances: GlanceLink
     @ObservationIgnored let photos: PhotoStore
@@ -40,10 +42,14 @@ final class Kitchen {
         let diary = Diary(server: server, files: logs), health = HealthLink(store: healthStore, folder: logs.folder)
         (self.diary, self.health) = (diary, health)
         glances = GlanceLink(box: glanceBox)
+        claude = ClaudeLink(server: server, health: health)
         photos = photoFolder.map { PhotoStore(server: server, transport: transport, folder: $0) } ?? PhotoStore(server: server, transport: transport)
         self.files = files
         glances.kitchen = self
-        health.whenRead = { [weak self] in self?.glances.write() }
+        health.whenRead = { [weak self] in
+            self?.glances.write()
+            Task { await self?.claude.copyMovement() }
+        }
         diary.whenChanged = { [weak self, weak diary, weak health] in
             guard let diary else { return }
             health?.send(diary.log)
@@ -89,6 +95,7 @@ final class Kitchen {
         glances.takeWaiting()
         glances.write()
         health.send(diary.log)
+        Task { await claude.load() }
         async let log: Void = diary.sync()
         await refresh()
         await log
@@ -98,6 +105,7 @@ final class Kitchen {
         glances.clear()
         diary.close()
         health.close()
+        claude.close()
         (refreshing, userID, saved) = (nil, nil, nil)
         library = RecipeLibrary()
         (email, hasCookbook, isRefreshing, problem) = ("", false, false, message)

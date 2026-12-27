@@ -47,6 +47,11 @@ const server=createServer(async(req,res)=>{
     }else if(url.pathname==='/auth/v1/user'){if(account)data=userFor(account);else{status=401;data={msg:'Sign in'};}}
     else if(url.pathname==='/auth/v1/logout'){status=204;}
     else if(url.pathname==='/auth/v1/recover')data={};
+    else if(url.pathname.startsWith('/auth/v1/oauth/authorizations/')){
+        // A made-up app asking to connect, for looking at the consent page.
+        if(!account)return done(401,{msg:'Sign in'});
+        data=url.pathname.endsWith('/consent')?{redirect_url:'http://127.0.0.1:4173/'}:{authorization_id:'sample',redirect_uri:'https://claude.ai/api/mcp/auth_callback',client:{id:'sample',name:'Claude',uri:'https://claude.ai',logo_uri:''},user:{id:account,email:'qa@example.test'},scope:'email'};
+    }
     else if(url.pathname.startsWith('/rest/v1/rpc/')){
         if(!account)return done(403,{code:'42501',message:'Sign in first.'});
         const name=url.pathname.split('/').at(-1), input=JSON.parse(bytes.toString()||'{}');

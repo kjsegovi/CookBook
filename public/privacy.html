@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Privacy · HealthyTracking and CookBook</title>
+    <meta name="description" content="What HealthyTracking and CookBook keep, who can see it, and what leaves your phone." />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <style>
+      :root { color-scheme: light dark; --page: #faf9f5; --ink: #22302a; --soft: #5b6a62; --line: #dcdfd6; --green: #35664b; }
+      @media (prefers-color-scheme: dark) { :root { --page: #161c19; --ink: #e8ece7; --soft: #a5b1aa; --line: #35403a; --green: #8fc7a6; } }
+      body { margin: 0; background: var(--page); color: var(--ink); font: 1.0625rem/1.6 system-ui, sans-serif; }
+      main { max-width: 42rem; margin: 0 auto; padding: 3rem 1.25rem 4rem; }
+      h1 { font: 600 2rem/1.2 Georgia, serif; margin: 0 0 .5rem; } h2 { font: 600 1.25rem/1.3 Georgia, serif; margin: 2.25rem 0 .5rem; }
+      p { margin: .5rem 0; } ul { margin: .5rem 0; padding-left: 1.25rem; } li { margin: .35rem 0; }
+      .soft { color: var(--soft); } a { color: var(--green); }
+      table { width: 100%; border-collapse: collapse; margin: .75rem 0; } th, td { text-align: left; vertical-align: top; padding: .6rem .75rem .6rem 0; border-bottom: 1px solid var(--line); }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Privacy</h1>
+      <p class="soft">For HealthyTracking on iPhone and Apple Watch, and CookBook on the web. Last changed December 26, 2026.</p>
+      <p>This is a private app for one household. It has no ads and no tracking, and nothing in it is sold or shared for marketing.</p>
+
+      <h2>Who can see what</h2>
+      <table>
+        <thead><tr><th scope="col">What</th><th scope="col">Who sees it</th></tr></thead>
+        <tbody>
+          <tr><td>Recipes, week plan, pantry, leftovers and shopping list</td><td>Everyone with a login to this household’s cookbook</td></tr>
+          <tr><td>Food, drinks, exercise, weight and goals you log</td><td>Only you, on every device where you sign in</td></tr>
+          <tr><td>Steps, workouts and weight read from Apple Health</td><td>Only you. They stay on your iPhone and watch, unless you turn on sharing steps and workouts with Claude</td></tr>
+          <tr><td>Photos of a meal</td><td>Nobody. Your iPhone works out what’s in them itself, and they aren’t saved or sent</td></tr>
+        </tbody>
+      </table>
+
+      <h2>Where it’s kept</h2>
+      <p>Your cookbook and your log are kept in a database at <a href="https://supabase.com/privacy">Supabase</a>, which runs it for this app, and a copy is kept on your phone so it works without a connection. Whoever runs the app’s database account could technically open what is stored there. Signing out removes the copy from your phone.</p>
+
+      <h2>Apple Health</h2>
+      <p>Nothing is read from or added to Apple Health until you turn it on, one kind at a time. What is read is used only to show your day and your progress. It is never used for advertising.</p>
+
+      <h2>Looking up food</h2>
+      <p>When you search for a food, scan a barcode or work out a recipe’s calories, this app’s server asks <a href="https://fdc.nal.usda.gov/">USDA FoodData Central</a> and, for barcodes, <a href="https://world.openfoodfacts.org/">Open Food Facts</a>. Only the words or the barcode are sent, never who is asking.</p>
+
+      <h2>Recipe links</h2>
+      <p>When you import a recipe or ask for suggestions, this app’s server opens the page or searches the site you chose. The site sees the server, not you.</p>
+
+      <h2>Claude</h2>
+      <ul>
+        <li>Claude can use the shared kitchen after one of you connects it and approves.</li>
+        <li>Your health log is a separate choice, off to start. Each person chooses for their own log.</li>
+        <li>Steps and workouts from Apple Health are a third choice, off to start. While it’s on, your iPhone copies the last 30 days to your account. Turning it off deletes that copy.</li>
+        <li>What Claude reads to answer you is handled by Anthropic under <a href="https://www.anthropic.com/legal/privacy">its privacy policy</a>.</li>
+        <li>Claude asks before removing something. Everything it changes is listed in the app for 30 days, and you can undo it. After that, the record of what it replaced is deleted.</li>
+      </ul>
+
+      <h2>Deleting things</h2>
+      <p>When you remove something from your log, its details are deleted from your account, except that something Claude removed is kept for up to 30 days so you can bring it back. Deleting a login deletes that person’s whole log. The database service may keep backups for a short time.</p>
+    </main>
+  </body>
+</html>
