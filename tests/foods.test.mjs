@@ -87,7 +87,7 @@ test('a barcode uses the more complete record, and one service failing is not a 
 
 test('limits and refusals say what to do next', async () => {
     const limited = web(() => new Response('', { status: 429 }));
-    await assert.rejects(limited.sources().search('rice'), /hourly limit/);
+    await assert.rejects(limited.sources().search('rice'), /limit for now/);
     const broken = web(() => new Response('<html>'));
     await assert.rejects(broken.sources().search('rice'), /couldn’t be read/);
 });

@@ -210,7 +210,7 @@ npx supabase functions deploy cookbook
 Then install the app. Only new tables and one new function are added; the cookbook's own tables aren't touched, and older apps and open tabs keep working.
 
 - **Who can read a log:** only the person who wrote it. The tables have no grants for any API role, the Edge Function's service role included. `sync_health_log` takes the account from the signed-in session, never from its input. Deleting a login deletes its log. Someone with direct access to the database as its owner can still read it.
-- **USDA key:** get a free one at <https://api.data.gov/signup/>. It allows 1,000 lookups an hour. Without it, food search uses USDA's trial key, which stops after about 30 lookups an hour and 50 a day.
+- **USDA key:** get a free one at <https://api.data.gov/signup/>. It allows 1,000 lookups an hour. Without it, food search uses USDA's trial key, which can stop after as few as 10 lookups a day.
 - **Open Food Facts** needs no key. It asks apps to name a contact; to give one, set `FOOD_DATA_CONTACT`. It is sent with every barcode lookup, so leave it unset if you'd rather not share one.
 - **What a lookup sends:** the words or the barcode being looked up, from the server. Never who asked, or anything from the log.
 - **Recipe calories** are a first guess from the ingredients. Nothing is saved until someone checks it and presses **Save to the recipe**, and then everyone at home sees it.

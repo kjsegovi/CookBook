@@ -114,14 +114,14 @@ const USDA = 'https://api.nal.usda.gov/fdc/v1/', OPEN_FOOD_FACTS = 'https://worl
 const PLAIN = ['Foundation', 'SR Legacy', 'Survey (FNDDS)'];
 
 export function foodSources({ usdaKey, contact, fetch: get = fetch }: FoodSources = {}) {
-    // Without your own free key, USDA allows about 30 lookups an hour: enough to try it, not to use it.
+    // Without your own free key, USDA allows only a handful of lookups a day: enough to try it, not to use it.
     const key = usdaKey || 'DEMO_KEY', agent = 'HealthyTracking/1.0' + (contact ? ` (${contact.replace(/[^\x20-\x7e]|[()]/g, '')})` : '');
     async function ask(url: URL, init: RequestInit = {}): Promise<any> {
         let response: Response;
         try { response = await get(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(8000), headers: { Accept: 'application/json', 'User-Agent': agent, ...init.headers } }); }
         catch { throw new DomainError('Food search can’t be reached right now. You can still add calories yourself.', 503); }
         if (response.status === 404) { await response.body?.cancel(); return null; }
-        if (!response.ok) { await response.body?.cancel(); throw new DomainError(response.status === 429 ? 'Food search has reached its hourly limit. Try again later, or add calories yourself.' : 'Food search isn’t working right now. You can still add calories yourself.', 503); }
+        if (!response.ok) { await response.body?.cancel(); throw new DomainError(response.status === 429 ? 'Food search has reached its limit for now. Try again later, or add calories yourself.' : 'Food search isn’t working right now. You can still add calories yourself.', 503); }
         try { return await response.json(); } catch { throw new DomainError('Food search sent an answer that couldn’t be read.', 503); }
     }
     const usda = (path: string, body: unknown) => { const url = new URL(path, USDA); url.searchParams.set('api_key', key); return ask(url, { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } }); };
