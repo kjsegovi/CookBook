@@ -77,5 +77,5 @@ export function householdStore(admin: SupabaseClient, householdId: string, timin
         // snapshot in that uncommon case instead of applying a patch to the wrong base.
         return duplicate ? saved : { householdId, baseRevision: before.revision, revision: saved.revision, patch: statePatch(before.state, saved.state) };
     };
-    return { snapshot, command, commandDelta, replace };
+    return { snapshot, execute, command, commandDelta, replace };
 }

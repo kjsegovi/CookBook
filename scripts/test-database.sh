@@ -36,6 +36,8 @@ docker exec -i "$test_container" psql -U postgres -v ON_ERROR_STOP=1 -q < tests/
 docker exec -i "$test_container" psql -U postgres -v ON_ERROR_STOP=1 -q < supabase/migrations/20261227000000_health_log.sql
 docker exec -i "$test_container" psql -U postgres -v ON_ERROR_STOP=1 -q < supabase/migrations/20261228000000_exercise.sql
 docker exec -i "$test_container" psql -U postgres -v ON_ERROR_STOP=1 -q < tests/health-database.sql
+docker exec -i "$test_container" psql -U postgres -v ON_ERROR_STOP=1 -q < supabase/migrations/20261229000000_claude_access.sql
+docker exec -i "$test_container" psql -U postgres -v ON_ERROR_STOP=1 -q < tests/claude-database.sql
 docker exec -i "$test_container" psql -U postgres -v ON_ERROR_STOP=1 -q < <(printf "\\o /dev/null\nselect set_config('test.cookbook',(select household_id::text from public.cookbook_meta),false);\n"; cat tests/rebase-database.sql)
 node tests/shared-concurrency.mjs "$test_container"
 docker exec "$test_container" createdb -U postgres cookbook_fresh
@@ -49,5 +51,7 @@ docker exec -i "$test_container" psql -U postgres -d cookbook_fresh -v ON_ERROR_
 docker exec -i "$test_container" psql -U postgres -d cookbook_fresh -v ON_ERROR_STOP=1 -q < supabase/migrations/20261227000000_health_log.sql
 docker exec -i "$test_container" psql -U postgres -d cookbook_fresh -v ON_ERROR_STOP=1 -q < supabase/migrations/20261228000000_exercise.sql
 docker exec -i "$test_container" psql -U postgres -d cookbook_fresh -v ON_ERROR_STOP=1 -q < tests/health-database.sql
+docker exec -i "$test_container" psql -U postgres -d cookbook_fresh -v ON_ERROR_STOP=1 -q < supabase/migrations/20261229000000_claude_access.sql
+docker exec -i "$test_container" psql -U postgres -d cookbook_fresh -v ON_ERROR_STOP=1 -q < tests/claude-database.sql
 docker exec -i "$test_container" psql -U postgres -d cookbook_fresh -v ON_ERROR_STOP=1 -q < tests/fresh-database.sql
-echo 'Database checks passed: archive preservation, universal confirmed-login access, anonymous/write denial, atomic record updates, duplicate retries, per-record conflict checks, rebase sync and change feeds, unchanged-record preservation, service-only recommendation picks, and private per-person health logs.'
+echo 'Database checks passed: archive preservation, universal confirmed-login access, anonymous/write denial, atomic record updates, duplicate retries, per-record conflict checks, rebase sync and change feeds, unchanged-record preservation, service-only recommendation picks, private per-person health logs, and access for Claude only where a person allowed it.'

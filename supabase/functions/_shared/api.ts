@@ -4,6 +4,7 @@ import { body, failure, json } from './http.ts';
 import { householdStore } from './store.ts';
 import { readBackup } from './backup.ts';
 import { handleMcp } from './mcp.ts';
+import { claudeAccess, isConnectedApp } from './claude.ts';
 import { challenge, protectedResource } from './oauth.ts';
 import { photoKey, rehostImage, signedPhotos, uploadPhotos } from './photos.ts';
 export { photoExtension } from './photos.ts';
@@ -87,6 +88,7 @@ export function createHandler(admin: SupabaseClient, allowedOrigins: string[], r
             if (path === 'command' && request.method === 'POST') {
                 const input = await body(request);
                 if (String(input.type).startsWith('reminders.')) throw new DomainError('Use the grocery sync connection for Reminders updates.', 403);
+                if (String(input.type).startsWith('change.')) throw new DomainError('Undo this from the list of changes.', 403);
                 return respond(json(await (input.response === 'delta' ? store.commandDelta : store.command)(input.type, input.payload, input.id, input.revision)));
             }
             if (path === 'import' && request.method === 'POST') {
@@ -129,11 +131,20 @@ export function createHandler(admin: SupabaseClient, allowedOrigins: string[], r
                 if (error || !data) throw new DomainError('Your photo could not be loaded.', 404);
                 return respond(json({ url: data.signedUrl }));
             }
+            if (path === 'claude/undo' && request.method === 'POST') {
+                if (isConnectedApp(token)) throw new DomainError('Open HealthyTracking to do this.', 403);
+                return respond(json(await claudeAccess(admin, user.id, store).undo(String((await body(request, 2000)).id ?? ''), false)));
+            }
+            if (path === 'planner/suggest' && request.method === 'POST') {
+                // The app sends the goals it already has; they are used once and not kept.
+                const input = await body(request, 20000), { suggestWeek } = await import('./planner.ts');
+                return respond(json(suggestWeek((await store.snapshot()).state, input)));
+            }
             if (path === 'mcp' && request.method === 'POST') {
                 return respond(await handleMcp(request, store, {
                     rehost: link => rehostImage(admin, householdId, link),
                     addRecommendations: async (picks, state) => (await recommendations()).addRecommendations(admin, householdId, state, picks),
-                }));
+                }, { claude: claudeAccess(admin, user.id, store), foods: async () => (await foods()).foodSources({ usdaKey: options.usdaKey, contact: options.foodContact }) }));
             }
             if (path === 'mcp') return respond(new Response(null, { status: 405, headers: { Allow: 'POST' } }));
             throw new DomainError('This action is not available.', 404);

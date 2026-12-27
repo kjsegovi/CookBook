@@ -1,6 +1,7 @@
 import { createHandler } from '../../supabase/functions/_shared/api.ts';
 import { initialState } from '../../supabase/functions/_shared/domain.ts';
 import { applyCommand } from '../../supabase/functions/_shared/commands.ts';
+import { healthLogs } from './health-log.mjs';
 import { applyStatePatch, stableJson } from '../../supabase/functions/_shared/state-patch.ts';
 export const householdId='10000000-0000-4000-8000-000000000001',otherId='10000000-0000-4000-8000-000000000002';
 export function fixture(_role='owner', allowedOrigins=['https://kitchen.example.test'], _legacyMemberships=[], handlerOptions={}) {
@@ -8,6 +9,7 @@ export function fixture(_role='owner', allowedOrigins=['https://kitchen.example.
     const photos=new Map(), applied=new Set();
     // In-memory stand-in for the recommendations tables and their service-role functions.
     let recommendations=[], refresh=null; const clock={now:Date.now()};
+    const health=healthLogs();
     const calls={storage:0,queries:0,auth:0,reads:0,writes:0,photoBatches:0,photoPaths:[]};
     const admin={
         auth:{getUser:async token=>{
@@ -66,6 +68,7 @@ export function fixture(_role='owner', allowedOrigins=['https://kitchen.example.
                 refresh={at:clock.now,youtubeAt:youtube?clock.now:refresh?.youtubeAt};
                 return{data:{claimed:true,youtube},error:null};
             }
+            if(health.server[name])return health.server[name](input);
             throw new Error('Unexpected RPC '+name);
         },
         storage:{from:()=>({
@@ -82,5 +85,5 @@ export function fixture(_role='owner', allowedOrigins=['https://kitchen.example.
         const response=await handler(new Request('https://backend.example.test/functions/v1/cookbook/'+path,{method,headers:h,body:body===undefined?undefined:JSON.stringify(body)}));
         const text=await response.text();return{response,data:text?JSON.parse(text):null};
     };
-    return{send,handler,calls,admin,photos,clock,get recommendations(){return structuredClone(recommendations);},get row(){return structuredClone(row);},seed(state){row.state=structuredClone(state);for(const id of state.operations)applied.add(id);},revoke(){active=false;},set photoBase(value){photoBase=value;}};
+    return{send,handler,calls,admin,photos,clock,health,get recommendations(){return structuredClone(recommendations);},get row(){return structuredClone(row);},seed(state){row.state=structuredClone(state);for(const id of state.operations)applied.add(id);},revoke(){active=false;},set photoBase(value){photoBase=value;}};
 }
