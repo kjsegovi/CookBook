@@ -20,7 +20,7 @@ Create a Supabase project in your own account. Keep its database password and se
 ```sh
 npx supabase login
 npx supabase link --project-ref YOUR_PROJECT_REF
-npx supabase db push
+npx supabase db push --remote
 npx supabase secrets set ALLOWED_ORIGINS=https://YOUR_USERNAME.github.io,http://localhost:5173,http://127.0.0.1:5173
 npx supabase functions deploy cookbook
 ```
@@ -154,7 +154,7 @@ The home page shows up to eight suggestions above **Recently added**. Picks from
 Picks from outside the library (YouTube, recipe-site feeds, and links a connected assistant adds) need the database migration and the updated function:
 
 ```sh
-npx supabase db push                  # applies 20261207000000_recommendations.sql
+npx supabase db push --remote         # applies 20261207000000_recommendations.sql
 npx supabase functions deploy cookbook
 ```
 
@@ -193,7 +193,7 @@ The secret must be at least 32 characters; without `RECOMMENDATIONS_CRON_SECRET`
 
 ## Release order for rebase sync
 
-`supabase/migrations/20261121000000_rebase_sync.sql` stops saves failing when anything else in the cookbook changed. Deploy in this order: `npx supabase db push`, then `npx supabase functions deploy cookbook`, then the website. Function signatures are unchanged, so tabs that are already open keep working during the rollout.
+`supabase/migrations/20261121000000_rebase_sync.sql` stops saves failing when anything else in the cookbook changed. Deploy in this order: `npx supabase db push --remote`, then `npx supabase functions deploy cookbook`, then the website. Function signatures are unchanged, so tabs that are already open keep working during the rollout.
 
 ## Health log and food search (HealthyTracking on iPhone)
 
@@ -202,7 +202,7 @@ The iPhone app is called HealthyTracking. It opens the same shared cookbook and 
 Deploy in this order, so nothing asks for something that isn't there yet:
 
 ```sh
-npx supabase db push                  # applies 20261227000000_health_log.sql
+npx supabase db push --remote         # applies the health log and later migrations
 npx supabase secrets set USDA_API_KEY=YOUR_KEY
 npx supabase functions deploy cookbook
 ```
