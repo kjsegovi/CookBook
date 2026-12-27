@@ -18,7 +18,7 @@ struct AddFoodScreen: View {
     @State private var open: Destination?
     @State private var isScanning = false
 
-    private enum Destination: Hashable { case food(Food), recipe(String), again(LoggedFood), byHand(String), photo }
+    private enum Destination: Hashable { case food(Food), recipe(String), again(LoggedFood), byHand(String), photo, describe(String, asksAtOnce: Bool) }
 
     var body: some View {
         NavigationStack {
@@ -27,6 +27,7 @@ struct AddFoodScreen: View {
                     MealPicker(meal: $meal)
                     Button("Scan a barcode", systemImage: "barcode.viewfinder") { isScanning = true }
                     Button("Photo of your meal", systemImage: "camera") { open = .photo }
+                    Button("Describe your food", systemImage: "text.bubble") { open = .describe(typed, asksAtOnce: false) }
                     Button("Add calories yourself", systemImage: "square.and.pencil") { open = .byHand(typed) }
                 }
                 if let problem { Label(problem, systemImage: "exclamationmark.circle").font(.callout).foregroundStyle(.muted) }
@@ -49,6 +50,7 @@ struct AddFoodScreen: View {
                 case .recipe(let id): if let recipe = kitchen.library.byID[id] { LogRecipeScreen(recipe: recipe, day: day, meal: meal, done: { dismiss() }) }
                 case .again(let food): AgainScreen(food: food, day: day, meal: meal, done: { dismiss() })
                 case .photo: MealPhotoScreen(day: day, meal: meal, server: kitchen.server, done: { dismiss() })
+                case .describe(let words, let asksAtOnce): DescribeFoodScreen(words, asksAtOnce: asksAtOnce, day: day, meal: meal, server: kitchen.server, done: { dismiss() })
                 case .byHand(let name): TypedFoodScreen(name: name, day: day, meal: meal, done: { dismiss() })
                 }
             }
@@ -98,14 +100,15 @@ struct AddFoodScreen: View {
         if searching != nil {
             HStack { Spacer(); ProgressView("Looking for foods…"); Spacer() }
         } else if let results {
-            Section("Foods") {
+            Section {
                 ForEach(results) { food in
                     let portion = food.portions.first ?? food.choices[0]
                     FoodRow(name: food.name, detail: [food.brand.isEmpty ? nil : food.brand, portion.label].compactMap(\.self).joined(separator: ", "),
                             calories: food.amounts(portion.quantity)[.calories], open: { open = .food(food) })
                 }
-                if results.isEmpty { Text("No foods found. Try fewer words, or add the calories yourself.").foregroundStyle(.muted) }
-            }
+                if results.isEmpty { Text("No foods found.").foregroundStyle(.muted) }
+                if typed.count >= 3 { Button(results.isEmpty ? "Ask Claude about “\(typed)”" : "Not here? Ask Claude", systemImage: "text.bubble") { open = .describe(typed, asksAtOnce: true) } }
+            } header: { Text("Foods") } footer: { Text("Claude, made by Anthropic, gets only the words you typed.") }
         } else if typed.count >= 2 {
             Button("Search foods for “\(typed)”", systemImage: "magnifyingglass", action: search)
         }

@@ -82,10 +82,22 @@ const foods = [
     row(900, 'SAMPLE OAT BAR', 400, 10, 60, 12, [], { dataType: 'Branded', brandOwner: 'SAMPLE FOODS', gtinUpc: '012345678905', servingSize: 40, servingSizeUnit: 'g', householdServingFullText: '1 BAR' }),
 ];
 /** Answers food lookups on this computer, so the preview never reaches the real services. */
+/** Stands in for Claude in the preview: the same made-up pizza and salad for any description, and no food for "nothing". */
+async function describedSample(text) {
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    const page = { type: 'web_search_result', title: '[Sample] Pesto pizza nutrition', url: 'https://example.com/pesto-pizza' };
+    const rest = { fiber: 2, sugar: 3, saturatedFat: 5, sodium: 560 };
+    const foods = /nothing/i.test(text) ? [] : [
+        { name: 'Pesto pizza', brand: 'Trader Joe’s', portion: '1/3 pizza (140 g)', count: 2, calories: 330, protein: 13, carbs: 37, fat: 14, ...rest, sourceUrl: page.url },
+        { name: 'Side salad with oil', brand: null, portion: '1 bowl', count: 1, calories: 120, protein: 2, carbs: 7, fat: 10, ...rest, sourceUrl: null },
+    ];
+    return Response.json({ stop_reason: 'end_turn', content: [{ type: 'web_search_tool_result', content: [page] }, { type: 'text', text: JSON.stringify({ foods }) }] });
+}
 export function sampleFoodServices(real = globalThis.fetch) {
     return async (input, init = {}) => {
         const url = new URL(input instanceof Request ? input.url : String(input));
         if (url.hostname === 'world.openfoodfacts.org') return new Response('{"status":0}', { status: 404 });
+        if (url.hostname === 'api.anthropic.com') return describedSample(JSON.parse(init.body).messages[0].content);
         if (url.hostname !== 'api.nal.usda.gov') return real(input, init);
         const body = JSON.parse(init.body);
         if (url.pathname.endsWith('/foods')) return Response.json(foods.filter(f => body.fdcIds.includes(f.fdcId)));

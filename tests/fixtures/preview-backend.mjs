@@ -5,7 +5,7 @@ import { initialState, blankRecipe, parseIngredient } from '../../supabase/funct
 import { applyCommand } from '../../supabase/functions/_shared/commands.ts';
 import { sampleFoodServices } from './health-log.mjs';
 globalThis.fetch=sampleFoodServices();
-const f=fixture('owner',['http://127.0.0.1:4173']);
+const f=fixture('owner',['http://127.0.0.1:4173'],[],{claudeKey:'local-preview'});
 f.photoBase='http://127.0.0.1:54321/storage/';
 const saveDelay=Math.max(0,Number(process.env.COOKBOOK_TEST_SAVE_DELAY_MS)||0), readDelay=Math.max(0,Number(process.env.COOKBOOK_TEST_READ_DELAY_MS)||0);
 const requests=[];
