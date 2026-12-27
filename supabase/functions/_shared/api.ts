@@ -27,6 +27,8 @@ export type HandlerOptions = {
     cronSecret?: string;
     /** USDA FoodData Central key for food search (free; without it USDA allows only a few lookups an hour). */
     usdaKey?: string;
+    /** Anthropic API key, billed by use, for working out food someone describes (optional). */
+    claudeKey?: string;
     /** How Open Food Facts can reach the operator, sent with lookups (optional). */
     foodContact?: string;
 };
@@ -104,6 +106,10 @@ export function createHandler(admin: SupabaseClient, allowedOrigins: string[], r
             if (path === 'recommendations/refresh' && request.method === 'POST') return respond(json(await (await recommendations()).refreshRecommendations(admin, householdId, (await store.snapshot()).state, { youtubeKey: options.youtubeKey })));
             // Food lookups for the health log. The log itself never passes through here:
             // each phone reads and writes its own through sync_health_log.
+            if (path === 'foods/describe' && request.method === 'POST') {
+                const { describeFood } = await import('./describe-food.ts');
+                return respond(json(await describeFood((await body(request, 4000)).text, { key: options.claudeKey })));
+            }
             if (path.startsWith('foods/')) {
                 const { foodSources, estimateRecipe } = await foods(), sources = foodSources({ usdaKey: options.usdaKey, contact: options.foodContact });
                 if (path === 'foods/search' && request.method === 'POST') return respond(json({ foods: await sources.search((await body(request, 2000)).query) }));

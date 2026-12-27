@@ -140,7 +140,7 @@ private struct FoodEditor: View {
                     if let brand = food.brand { Text(brand).foregroundStyle(.muted) }
                 }
                 AmountSummary(amounts: changed.amounts).padding(.vertical, 4)
-                if food.estimated == true { Text("Estimated from the ingredients.").font(.footnote).foregroundStyle(.muted) }
+                if food.estimated == true { Text(food.recipeID == nil ? "An estimate." : "Estimated from the ingredients.").font(.footnote).foregroundStyle(.muted) }
             }
             Section {
                 NumberField("How many", value: $count, unit: food.portion.map { "× " + $0 } ?? "")

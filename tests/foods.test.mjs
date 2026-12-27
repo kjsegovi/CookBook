@@ -65,7 +65,7 @@ test('barcodes need the right length and check digit', () => {
 test('search asks for plain foods and packages, plain first, and skips foods without calories', async () => {
     const { seen, sources } = web(({ body }) => ({ foods: body.dataType.includes('Branded') ? [bar] : [plain(1, 'Oats, raw', 380), { ...plain(2, 'Oat bran', 1), foodNutrients: [] }] }));
     assert.deepEqual((await sources().search(' oat <bar> ')).map(f => f.id), ['usda:1', 'usda:900']);
-    assert.equal(seen[0].body.query, 'oat  bar');
+    assert.equal(seen[0].body.query, 'oat bar');
     assert.equal(seen[0].url.searchParams.get('api_key'), 'test-key');
     await assert.rejects(sources().search('a'), /two letters/);
 });

@@ -111,6 +111,7 @@ const sameProduct = (a: string, b: string) => a.replace(/\D/g, '').replace(/^0+/
 
 export type FoodSources = { usdaKey?: string; contact?: string; fetch?: typeof fetch };
 const USDA = 'https://api.nal.usda.gov/fdc/v1/', OPEN_FOOD_FACTS = 'https://world.openfoodfacts.org/api/v2/product/';
+const FILLER = new Set(['a', 'an', 'the', 'my', 'some', 'of', 'from', 'with', 'and', 'at', 'by', 'i', 'had', 'ate']);
 const PLAIN = ['Foundation', 'SR Legacy', 'Survey (FNDDS)'];
 
 export function foodSources({ usdaKey, contact, fetch: get = fetch }: FoodSources = {}) {
@@ -133,7 +134,9 @@ export function foodSources({ usdaKey, contact, fetch: get = fetch }: FoodSource
 
     /** Plain foods first, then packages. */
     async function search(input: unknown): Promise<Food[]> {
-        const query = clean(input, 100).replace(/[^\p{L}\p{N}\s%&'’.,-]/gu, ' ').trim();
+        const typed = clean(input, 100).replace(/’/g, "'").replace(/[^\p{L}\p{N}\s%&'.,-]/gu, ' ').trim();
+        // Every word has to match, so "pizza from Amy's" must not look for "from".
+        const query = typed.split(/\s+/).filter(word => !FILLER.has(word.toLowerCase())).join(' ') || typed;
         if (query.length < 2) throw new DomainError('Type at least two letters.');
         const [plain, packages] = await Promise.all([usdaSearch(query, PLAIN, 15), usdaSearch(query, ['Branded'], 15)]);
         return [...listed(plain), ...listed(packages)];

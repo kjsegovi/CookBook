@@ -218,6 +218,11 @@ struct CookbookServer: Sendable {
         struct Answer: Decodable { let foods: [Food] }
         return try await ask("foods/search", ["query": text], Answer.self).foods
     }
+    /// Claude works out food from a description, which may take a web search or two.
+    func describeFood(_ text: String) async throws -> [DescribedFood] {
+        struct Answer: Decodable { let foods: [DescribedFood] }
+        return try await ask("foods/describe", ["text": text], Answer.self, timeout: 90).foods
+    }
     /// Nil when neither food database knows the barcode.
     func food(barcode: String) async throws -> Food? {
         struct Answer: Decodable { let food: Food? }

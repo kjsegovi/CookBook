@@ -56,7 +56,7 @@ struct GoalsScreen: View {
                     Link("USDA FoodData Central", destination: URL(string: "https://fdc.nal.usda.gov/")!)
                     Link("Open Food Facts", destination: URL(string: "https://world.openfoodfacts.org/")!)
                 } header: { Text("Where food facts come from") } footer: {
-                    Text("A lookup sends only the words or barcode you’re looking for. Open Food Facts data is available under the Open Database License.")
+                    Text("A lookup sends only the words or barcode you’re looking for. If you ask Claude about a food, it gets your description and nothing else. Open Food Facts data is available under the Open Database License.")
                 }
                 Section { Link("Privacy", destination: Backend.website.appending(path: "privacy.html")) }
                 Section {
