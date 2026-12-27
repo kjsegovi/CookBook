@@ -17,8 +17,9 @@ struct ClaudeScreen: View {
                 }
                 if access.health {
                     Toggle(isOn: Binding(get: { access.movement }, set: { set(health: true, movement: $0) })) {
-                        choice("Steps and workouts", "Copied from Apple Health on this iPhone: the last \(ClaudeLink.days) days")
+                        choice("Steps and workouts", "Copied from Apple Health on this iPhone: the last \(ClaudeLink.days) days, with each workout’s start time, distance and heart rate, and a run’s splits")
                     }
+                    if claude.canAskForHeartRate { Button("Allow heart rate", systemImage: "heart") { Task { await claude.askForHeartRate() } } }
                 }
             } header: { Text("What Claude can use") } footer: {
                 Text("This works after you connect CookBook in Claude. Turning something off stops it right away. Turning off steps and workouts also deletes the copy.")

@@ -127,6 +127,10 @@ test('steps and workouts show only after the second choice', async () => {
     const { f, call, allow } = setup(), days = [{ day: DAY, steps: 5000, workouts: [{ name: 'Run', minutes: 30 }] }]; allow();
     assert.ok(f.health.person.save_movement('user', { days }).error); allow(true, true); f.health.person.save_movement('user', { days });
     assert.equal((await call('get_food_log', { from: DAY })).days[0].steps, 5000);
+    const run = { name: 'Run', start: '2027-01-14T07:05:00-08:00', minutes: 17.5, distanceMeters: 3400, averageHeartRate: 151, maxHeartRate: 168 }, splits = [{ seconds: 500, averageHeartRate: 147 }, { seconds: 495, averageHeartRate: 155 }, { seconds: 55, meters: 181 }];
+    f.health.person.save_movement('user', { days: [{ day: DAY, steps: 5000, workouts: [{ ...run, splitUnit: 'mile', splits }] }] });
+    assert.deepEqual((await call('get_food_log', { from: DAY })).days[0].appleHealthWorkouts, [{ ...run, splitUnit: 'mile', splits }], 'a day shows a run in full');
+    assert.deepEqual((await call('get_progress', { from: DAY, to: DAY })).days[0].appleHealthWorkouts, [run], 'a year of runs stays short');
     allow(true, false); allow(true, true); assert.deepEqual((await call('get_food_log', { from: DAY })).days, [], 'turning it off deletes the copy');
 });
 

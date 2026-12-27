@@ -12,6 +12,9 @@ private struct NoHealth: HealthStore {
     func ask(for kinds: [HealthKind]) {}
     func steps(from first: Day) -> [Day: Double] { [:] }
     func workouts(from first: Day) -> [HealthWorkout] { [] }
+    func details(of workout: HealthWorkout, splitEvery length: Double) -> WorkoutDetails { WorkoutDetails() }
+    func heartRateIsUnasked() -> Bool { false }
+    func askForHeartRate() {}
     func weights(from first: Day) -> [HealthWeight] { [] }
     func save(_ entry: LogEntry) {}
     func remove(_ id: UUID) {}
