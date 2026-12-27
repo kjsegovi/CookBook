@@ -139,10 +139,10 @@ export function foodSources({ usdaKey, contact, fetch: get = fetch }: FoodSource
         return [...listed(plain), ...listed(packages)];
     }
     /** Full records, with every household measure ("1 cup", "1 large"). */
-    async function details(ids: string[]): Promise<Food[]> {
+    async function details(ids: string[], measuresOnly = false): Promise<Food[]> {
         const fdcIds = [...new Set(ids)].map(id => Number(id.match(/^usda:(\d{1,10})$/)?.[1])).filter(Boolean).slice(0, 20);
         if (!fdcIds.length) return [];
-        const rows = await usda('foods', { fdcIds, format: 'full' });
+        const rows = await usda('foods', { fdcIds, format: 'full', ...(measuresOnly && { nutrients: [208] }) });
         return (Array.isArray(rows) ? rows : []).map(usdaFood).filter((food): food is Food => !!food);
     }
     async function openFoodFacts(code: string) {
@@ -171,22 +171,38 @@ export function foodSources({ usdaKey, contact, fetch: get = fetch }: FoodSource
 // can change the food or the weight before anything is saved.
 export type EstimatedLine = { ingredientId: string; status: 'counted' | 'noAmount' | 'noFood' | 'unclearAmount'; food: Food | null; grams: number | null; choices: Food[] };
 
-const NOISE = new Set(['a', 'an', 'the', 'of', 'and', 'or', 'with', 'for', 'to', 'in', 'taste', 'fresh', 'freshly', 'finely', 'roughly', 'thinly', 'coarsely', 'chopped', 'diced', 'minced', 'sliced', 'grated', 'shredded', 'crushed', 'peeled', 'trimmed', 'halved', 'quartered', 'cubed', 'softened', 'melted', 'room', 'temperature', 'optional', 'plus', 'more', 'extra', 'large', 'medium', 'small', 'whole', 'organic', 'good', 'quality', 'about', 'packed', 'divided', 'garnish', 'serving', 'cold', 'warm', 'hot']);
+const NOISE = new Set(['a', 'an', 'the', 'of', 'and', 'or', 'with', 'for', 'to', 'in', 'taste', 'fresh', 'freshly', 'finely', 'roughly', 'thinly', 'coarsely', 'chopped', 'diced', 'minced', 'sliced', 'grated', 'shredded', 'crushed', 'peeled', 'trimmed', 'halved', 'quartered', 'cubed', 'softened', 'melted', 'room', 'temperature', 'optional', 'plus', 'more', 'extra', 'large', 'medium', 'small', 'whole', 'organic', 'good', 'quality', 'about', 'packed', 'divided', 'garnish', 'serving', 'cold', 'warm', 'hot', 'floret', 'fillet', 'filet', 'boneless', 'skinless']);
 const singular = (word: string) => word.length > 3 && !/(ss|us)$/.test(word) ? word.replace(/ies$/, 'y').replace(/(tomato|potato)es$/, '$1').replace(/(ch|sh|x)es$/, '$1').replace(/s$/, '') : word;
 const words = (text: string) => text.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').match(/[a-z]+/g)?.map(singular) ?? [];
 export const searchWords = (name: string) => words(name.replace(/\([^)]*\)/g, ' ')).filter(word => !NOISE.has(word) && word.length > 1).slice(0, 5);
 
-const COOKED = ['cooked', 'boiled', 'roasted', 'fried', 'baked', 'grilled', 'braised', 'stewed', 'steamed', 'broiled', 'canned', 'dried', 'frozen', 'pickled', 'smoked', 'toasted', 'puffed', 'glutinous', 'omelet', 'scrambled'];
-const UNLIKELY = ['babyfood', 'baby', 'restaurant', 'fast', 'infant', 'formula', 'imitation', 'substitute', 'snack', 'candy', 'flavored', 'flavor', 'flour', 'mix'];
+const COOKED = ['cooked', 'boiled', 'roasted', 'fried', 'baked', 'grilled', 'braised', 'stewed', 'steamed', 'broiled', 'canned', 'dried', 'dry', 'frozen', 'pickled', 'smoked', 'toasted', 'puffed', 'glutinous', 'omelet', 'scrambled'];
+const UNLIKELY = ['babyfood', 'baby', 'restaurant', 'fast', 'infant', 'formula', 'imitation', 'substitute', 'snack', 'candy', 'flavored', 'flavor', 'flour', 'mix', 'breaded', 'breading', 'malted', 'salad', 'sandwich', 'cake', 'cookie', 'cracker', 'candies', 'soup', 'sauce', 'dessert', 'shake', 'powder', 'dehydrated', 'condensed', 'evaporated', 'sweetened', 'reduced', 'light', 'human', 'lunchmeat', 'deli', 'rotisserie', 'stuffed', 'tender', 'replacement', 'tub', 'supplement', 'chocolate', 'restaurant', 'patty', 'nugget', 'sushi', 'juice', 'oil', 'chip', 'bread', 'dressing', 'spread', 'pie', 'muffin'];
+/** Words USDA adds that say nothing against a food: "NFS" is its everyday version. */
+const PLAIN_WORDS = new Set(['raw', 'uncooked', 'nfs', 'boneless', 'skinless', 'broiler', 'fryer', 'or', 'and', 'only', 'mature', 'fish', 'crustacean', 'whole', 'plain', 'flesh', 'skin', 'unprepared']);
+/** What cooks write, in the words USDA lists it under. */
+const LISTED_AS: [RegExp, string][] = [
+    [/\bbell pepper\b/, 'sweet pepper'], [/^bread$/, 'white bread'], [/^coconut milk$/, 'coconut milk cooking'],
+    [/\b(spaghetti|penne|linguine|fettuccine|rigatoni|fusilli|macaroni|farfalle)\b(?!.*\b(squash|sauce)\b)/, 'pasta dry'], [/^pasta$/, 'pasta dry']
+];
+function listedName({ name, unit }: Pick<IngredientLine, 'name' | 'unit'>) {
+    const text = searchWords(name).join(' ');
+    if (!text) return '';
+    // A can of beans is cooked beans, with a third of the calories of dry ones.
+    return unitInfo(unit)[0] === 'package:can' ? text.replace(/ ?canned\b/, '') + ' canned' : LISTED_AS.reduce((text, [pattern, usual]) => text.replace(pattern, usual), text);
+}
 /** Closest plain food: covers the ingredient's words, starts with them, adds little else, and is raw unless the recipe says otherwise. */
 export const rankFoods = (name: string, foods: Food[]) => scoredFoods(name, foods).map(({ food }) => food);
 function scoredFoods(name: string, foods: Food[]) {
     const wanted = searchWords(name), asked = new Set(words(name));
+    if (asked.has('broth') || asked.has('stock')) asked.add('soup');
     const score = (food: Food) => {
         const has = words(food.name), found = wanted.filter(word => has.includes(word)).length;
-        let points = found * 10 - has.filter(word => !wanted.includes(word)).length;
-        if (wanted.includes(has[0])) points += 4;
+        let points = found * 10 - has.filter(word => !wanted.includes(word) && !PLAIN_WORDS.has(word)).length;
+        if (wanted.includes(['fish', 'crustacean'].includes(has[0]) ? has[1] : has[0])) points += 4;
         if (has.includes('raw') || has.includes('uncooked')) points += 3;
+        else if (has.includes('nfs') || has.includes('plain')) points += 1;
+        if (has.includes('with') || has.includes('no')) points -= 3;
         for (const word of [...COOKED, ...UNLIKELY]) if (has.includes(singular(word)) && !asked.has(singular(word))) points -= UNLIKELY.includes(word) ? 12 : 4;
         return points;
     };
@@ -203,23 +219,26 @@ export function gramsOf(line: Pick<IngredientLine, 'name' | 'amount' | 'unit' | 
     if (kind === 'mass') return tidy(line.amount * factor);
     const measures = food.portions.map(portion => ({ ...portionCount(portion.label), quantity: portion.quantity }));
     if (kind === 'volume') {
-        for (const { count, rest, quantity } of measures) {
+        const said = new Set(words([line.name, line.note, line.raw].join(' '))), cups = measures.flatMap(({ count, rest, quantity }) => {
             const unit = rest.match(/^(fl oz|cups?|tbsp|tablespoons?|tsp|teaspoons?|ml)\b/)?.[1], info = unit ? unitInfo(unit) : null;
-            if (info?.[0] === 'volume') return tidy(line.amount * factor * quantity / (count * info[1]));
-        }
+            return info?.[0] === 'volume' ? [{ grams: tidy(line.amount! * factor * quantity / (count * info[1])), fits: words(rest.slice(unit!.length)).some(word => said.has(word)) }] : [];
+        });
+        // "1 cup, shredded" beats "1 cup, diced" for shredded cheese.
+        const cup = cups.find(({ fits }) => fits) ?? cups[0];
+        if (cup) return cup.grams;
         return food.basis === 'ml' || LIQUID.test(line.name) ? tidy(line.amount * factor) : null;
     }
     const find = (pattern: RegExp) => measures.find(m => pattern.test(m.rest));
     const named = kind.startsWith('package:') ? kind.slice(8) : '';
     if (named) { const match = find(new RegExp('\\b' + named.replace(/[^a-z ]/g, '') + 's?\\b')); return match && named.replace(/[^a-z ]/g, '') ? tidy(line.amount * match.quantity / match.count) : null; }
     const text = [line.name, line.note, line.raw].join(' ').toLowerCase(), size = ['extra large', 'large', 'medium', 'small'].find(word => new RegExp('\\b' + word + '\\b').test(text));
-    const nouns = searchWords(line.name);
-    const match = (size && find(new RegExp('^' + size + '\\b|\\b' + size + '\\b'))) || find(/^(medium|whole|each|item|fruit|piece|unit)\b/) || find(/\bmedium\b/) || (/\beggs?\b/.test(text) && find(/\blarge\b/)) || measures.find(m => nouns.includes(words(m.rest)[0]));
+    const nouns = searchWords(line.name), cut = text.match(/\b(fillet|steak|breast|thigh|drumstick|chop)s?\b/)?.[1];
+    const match = (size && find(new RegExp('^' + size + '\\b|\\b' + size + '\\b'))) || (cut && find(new RegExp('\\b' + cut + '\\b'))) || find(/^(medium|regular|whole|each|item|fruit|piece|unit)\b(?!\/)/) || find(/\bmedium\b/) || (/\beggs?\b/.test(text) && find(/\blarge\b/)) || measures.find(m => nouns.includes(words(m.rest)[0]));
     return match ? tidy(line.amount * match.quantity / match.count) : null;
 }
 
 export async function estimateRecipe(ingredients: IngredientLine[], sources: Pick<ReturnType<typeof foodSources>, 'plain' | 'details'>): Promise<EstimatedLine[]> {
-    const names = [...new Set(ingredients.map(line => searchWords(line.name).join(' ')).filter(Boolean))].slice(0, 40), found = new Map<string, { food: Food; points: number }[]>();
+    const names = [...new Set(ingredients.map(line => listedName(line)).filter(Boolean))].slice(0, 40), found = new Map<string, { food: Food; points: number }[]>();
     // A few at a time, so one recipe doesn't use up the hour's lookups in a burst.
     const queue = [...names];
     await Promise.all(Array.from({ length: 4 }, async () => {
@@ -227,18 +246,23 @@ export async function estimateRecipe(ingredients: IngredientLine[], sources: Pic
             let foods = scoredFoods(name, await sources.plain(name));
             const terms = name.split(' ');
             // "boneless skinless chicken thigh" may only be listed as "chicken thigh".
-            if (!foods.length && terms.length > 2) foods = scoredFoods(name, await sources.plain(terms.slice(-2).join(' ')));
-            found.set(name, foods.slice(0, 5));
+            if (!foods.length && terms.at(-1) === 'canned') foods = scoredFoods(name, await sources.plain(terms.slice(0, -1).join(' ')));
+            else if (!foods.length && terms.length > 2) foods = scoredFoods(name, await sources.plain(terms.slice(-2).join(' ')));
+            found.set(name, foods.slice(0, 6));
         }
     }));
     // Foods that match about as well as the best one. If its record has no cup or piece, the next one's may.
     const lines = ingredients.map(line => {
-        const scored = found.get(searchWords(line.name).join(' ')) ?? [];
-        return { line, choices: scored.map(({ food }) => food), close: scored.filter(({ points }) => points >= scored[0].points - 1).slice(0, 3).map(({ food }) => food) };
+        const scored = found.get(listedName(line)) ?? [];
+        return { line, choices: scored.map(({ food }) => food), close: scored.filter(({ points }) => points >= scored[0].points - 5).map(({ food }) => food) };
     });
-    // Household measures come with the full records: one request per 20 foods. A weight needs none.
+    // Household measures come with the full records: one request for every 20 foods. A weight needs none.
     const wanted = [...new Set(lines.filter(({ line }) => line.amount !== null && unitInfo(line.unit)[0] !== 'mass').flatMap(({ close }) => close.map(food => food.id)))], full = new Map<string, Food>();
-    for (let i = 0; i < wanted.length; i += 20) for (const food of await sources.details(wanted.slice(i, i + 20))) full.set(food.id, food);
+    const batches = Array.from({ length: Math.ceil(wanted.length / 20) }, (_, i) => wanted.slice(i * 20, i * 20 + 20));
+    // Asking for one nutrient keeps the answer small: full lab records can take longer than we wait. A batch that fails only leaves its weights unclear.
+    const answers = await Promise.allSettled(batches.map(ids => sources.details(ids, true))), failed = answers.find(answer => answer.status === 'rejected');
+    if (failed && !answers.some(answer => answer.status === 'fulfilled')) throw failed.reason;
+    for (const answer of answers) if (answer.status === 'fulfilled') for (const food of answer.value) full.set(food.id, food);
     const measured = (food: Food): Food => { const portions = full.get(food.id)?.portions; return portions?.length ? { ...food, portions } : food; };
     return lines.map(({ line, choices, close }) => {
         const foods = close.map(measured), food = foods.find(food => gramsOf(line, food) !== null) ?? foods[0] ?? null;

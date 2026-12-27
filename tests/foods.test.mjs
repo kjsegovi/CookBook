@@ -144,6 +144,34 @@ test('plain ingredients win over dishes and processed foods in real USDA answers
     assert.match(best('rice flour', RICE), /flour/i, 'flour is right when the recipe says flour');
 });
 
+test('everyday ingredients find their plain food among USDA\u2019s dishes', () => {
+    const best = (name, ...list) => rankFoods(name, list.map((text, i) => usdaFood(plain(i + 1, text, 100))))[0].name;
+    assert.equal(best('chicken breasts', 'Lunchmeat, chicken breast, sliced', 'Chicken breast tenders, breaded, uncooked', 'Chicken breast, stewed, skin eaten', 'Chicken, breast, boneless, skinless, raw'), 'Chicken, breast, boneless, skinless, raw');
+    assert.equal(best('milk', 'Coconut milk', 'Crackers, milk', 'Goat milk', 'Milk, human', 'Milk, malted', 'Milk, NFS'), 'Milk, NFS');
+    assert.equal(best('butter', 'Fruit butter', 'Butter, tub', 'Butter, light', 'Butter, NFS'), 'Butter, NFS');
+    assert.equal(best('salmon', 'Lomi salmon', 'Salmon salad', 'Fish, salmon, fried', 'Fish, salmon, NFS', 'Fish, salmon, raw'), 'Fish, salmon, raw');
+    assert.equal(best('chicken broth', 'Chicken, canned, no broth', 'Soup, chicken broth, ready-to-serve'), 'Soup, chicken broth, ready-to-serve');
+    assert.equal(best('greek yogurt', 'Yogurt, Greek, with oats', 'Yogurt, Greek, whole milk, plain'), 'Yogurt, Greek, whole milk, plain');
+});
+
+test('whole vegetables, fillets, shredded cheese and cans are weighed as written', async () => {
+    const weigh = (text, measures) => gramsOf(parseIngredient(text), { name: 'x', basis: 'g', per100: {}, portions: measures.map(([label, quantity]) => ({ label, quantity })) });
+    assert.equal(weigh('2 carrots', [['1 piece/slice', 5], ['1 regular carrot', 60]]), 120);
+    assert.equal(weigh('2 salmon fillets', [['1 cup', 135], ['0.5 fillet', 198]]), 792);
+    assert.equal(weigh('1 cup shredded cheddar cheese', [['1 cup, diced', 132], ['1 cup, shredded', 113]]), 113);
+    const asked = [], sources = { plain: async query => { asked.push(query); return query.endsWith('canned') ? [usdaFood(plain(1, 'Beans, black, canned, drained', 91))] : []; }, details: async () => [] };
+    const [can] = await estimateRecipe([parseIngredient('1 can black beans')], sources);
+    assert.deepEqual([asked, can.food.per100.calories, can.status], [['black bean canned'], 91, 'unclearAmount']);
+});
+
+test('one slow batch of measures does not lose the whole estimate', async () => {
+    let calls = 0; const sources = { plain: async query => [usdaFood(plain(query.length * 100 + query.charCodeAt(0), query, 50))], details: async () => { if (!calls++) throw new Error('slow'); return []; } };
+    const names = Array.from({ length: 24 }, (_, i) => '1 cup ' + String.fromCharCode(97 + i).repeat(4 + i % 3) + 'o');
+    assert.equal((await estimateRecipe(names.map(parseIngredient), sources)).length, 24);
+    assert.equal(calls, 2);
+    await assert.rejects(estimateRecipe([parseIngredient('1 cup kale')], { ...sources, details: async () => { throw new Error('down'); } }), /down/);
+});
+
 test('an estimate reads far enough down and picks a close match whose measures fit', async () => {
     const { seen, sources } = web(({ url, body }) => {
         if (url.pathname.endsWith('/foods')) return body.fdcIds.map(id => ({ fdcId: id, description: 'full', foodNutrients: [], foodPortions: id === 13 ? [{ amount: 1, modifier: 'cup', gramWeight: 195 }] : [] }));
