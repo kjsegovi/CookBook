@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { avoiding } from '../supabase/functions/_shared/avoid.ts';
 import { applyCommand } from '../supabase/functions/_shared/commands.ts';
 import { blankRecipe, initialState, parseIngredient } from '../supabase/functions/_shared/domain.ts';
-import { findRecipes, readRecipe } from '../supabase/functions/_shared/new-recipes.ts';
+import { findRecipes, findWeek, readRecipe } from '../supabase/functions/_shared/new-recipes.ts';
 import { suggestWeek } from '../supabase/functions/_shared/planner.ts';
 import { fixture } from './fixtures/backend.mjs';
 import { sampleFoodServices } from './fixtures/health-log.mjs';
@@ -79,7 +79,7 @@ test('a video’s words become a recipe to check, and other text doesn’t', asy
 });
 test('finding, opening and saving a new recipe works end to end, and needs a login', () => withSamples(async () => {
     const f = fixture('owner', undefined, [], { claudeKey: 'k' }); f.seed(kitchen(dish('Pot')));
-    for (const path of ['planner/discover', 'recipes/read', 'recipes/parse']) assert.equal((await f.send(path, { method: 'POST', body: {}, token: null })).response.status, 401);
+    for (const path of ['planner/discover', 'planner/new-recipes', 'recipes/read', 'recipes/parse']) assert.equal((await f.send(path, { method: 'POST', body: {}, token: null })).response.status, 401);
     const { ideas } = (await f.send('planner/discover', { method: 'POST', body: { slot: 'Dinner' } })).data; assert.equal(ideas.length, 3); assert.equal(f.row.revision, 0, 'looking saves nothing');
     const id = op(), opened = (await f.send('import', { method: 'POST', body: { url: ideas[0].url, id } })).data, draft = opened.state.drafts.find(d => d.id === opened.draftId);
     assert.equal(draft.recipe.ingredients.length, 6); assert.equal(draft.recipe.nutrition.calories, 610);
@@ -88,3 +88,22 @@ test('finding, opening and saving a new recipe works end to end, and needs a log
     const { ingredients } = (await f.send('recipes/parse', { method: 'POST', body: { lines: ['2 cups rice, rinsed', ''] } })).data; assert.deepEqual(ingredients.map(i => [i.amount, i.unit, i.name]), [[2, ingredients[0].unit, 'rice']]);
     assert.equal((await f.send('recipes/parse', { method: 'POST', body: { lines: 'rice' } })).response.status, 400);
 }));
+
+test('a week’s new recipes are read in full, checked for what is left out, and not saved', () => withSamples(async () => {
+    const f = fixture('owner', undefined, [], { claudeKey: 'k' }); f.seed(kitchen(dish('Pot')));
+    const ask = async (more = {}) => f.send('planner/new-recipes', { method: 'POST', body: { slots: ['Dinner'], count: 3, goals: { calories: 2000 }, ...more } });
+    const { recipes } = (await ask()).data;
+    assert.deepEqual(recipes.map(r => [r.recipe.title, r.source, r.slot]), [['Lemon chicken with orzo', 'site', 'Dinner'], ['Smoky black bean tacos', 'site', 'Dinner'], ['Weeknight salmon rice bowls', 'youtube', 'Dinner']]);
+    assert.ok(recipes.every(r => r.recipe.ingredients.length && r.recipe.steps.length && r.recipe.wantToTry && r.recipe.sourceUrl)); assert.equal(recipes[0].recipe.nutrition.calories, 610);
+    assert.equal(f.row.revision, 0, 'finding saves nothing');
+    // Soy sauce is only in the video's own words, never in its title.
+    assert.deepEqual((await ask({ avoid: ['soy'] })).data.recipes.map(r => r.recipe.title), ['Lemon chicken with orzo', 'Smoky black bean tacos']);
+    assert.deepEqual((await ask({ shown: [{ url: recipes[0].recipe.sourceUrl, title: 'x' }], count: 1 })).data.recipes.map(r => r.recipe.title), ['Smoky black bean tacos']);
+    assert.deepEqual((await ask({ slots: ['Lunch', 'Dinner'], count: 2 })).data.recipes.map(r => r.slot), ['Lunch', 'Dinner']);
+    for (const wrong of [{ count: 0 }, { count: 20 }, { slots: [] }]) assert.equal((await ask(wrong)).response.status, 400);
+}));
+test('Claude hears about a week’s meals and tastes, and nothing about the person', async () => {
+    const seen = [], state = kitchen(dish('Saved', 600, { favorite: true }));
+    await assert.rejects(findWeek(state, { slots: ['Breakfast', 'Dinner'], count: 2, goals: { calories: 2000, protein: 120, weight: 80 }, avoid: ['pork'], tastes: 'Thai, spicy', age: 40, shown: [{ url: 'https://example.com/a', title: 'Old pie' }] }, { key: 'k', fetch: answers([found('https://example.com/a'), { type: 'text', text: JSON.stringify({ ideas: [{ meal: 'dinner', ...idea('https://example.com/a') }, { meal: 'dinner', ...idea('https://made-up.example.com/x') }] }) }], seen) }), /no new recipes/);
+    assert.deepEqual(JSON.parse(seen[0].messages[0].content), { meals: [{ meal: 'breakfast', caloriesPerServing: 500, proteinPerServing: 30 }, { meal: 'dinner', caloriesPerServing: 700, proteinPerServing: 40 }], howMany: 6, leaveOut: ['pork'], tastes: 'Thai, spicy', likes: ['Saved'], shown: ['Old pie'] });
+});

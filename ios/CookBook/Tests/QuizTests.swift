@@ -65,9 +65,14 @@ private actor Asked {
 }
 private struct PlannerServer: Transport {
     let asked = Asked(), fails: Bool
+    var findsNew = false
     func send(_ request: URLRequest) async throws -> (Data, Int) {
         await asked.note(request.httpBody)
         if fails { throw ServerError.offline }
+        if request.url?.path().hasSuffix("new-recipes") == true {
+            guard findsNew else { throw ServerError.offline }
+            return (Data(#"{"recipes":[{"slot":"Lunch","from":"example.com","source":"site","why":"Quick.","recipe":{"id":"thai","title":"Thai soup","servings":2,"sourceUrl":"https://example.com/thai"}}]}"#.utf8), 200)
+        }
         return (Data(#"{"dinners":[{"date":"2027-01-11","slot":"Lunch","kind":"cook","recipeId":"soup","title":"Soup","image":"","calories":500,"protein":null,"estimated":false,"cookedBefore":true,"missing":0,"why":"","cookServings":4,"eatServings":2,"swaps":[]}],"planned":[],"note":""}"#.utf8), 200)
     }
 }
@@ -103,7 +108,7 @@ private struct Vault: SessionVault {
         await planner.prepareIfNeeded(goals: Goals(), today: saturday)
         #expect(await server.asked.count == 0, "not before the questions are answered")
         var choices = PlanChoices()
-        (choices.slots, choices.avoid) = (["Lunch"], ["dairy"])
+        (choices.slots, choices.avoid, choices.newRecipes) = (["Lunch"], ["dairy"], 0)
         planner.save(choices)
         var goals = Goals()
         goals[.calories] = 2000
@@ -142,6 +147,50 @@ private struct Vault: SessionVault {
         planner.save(PlanChoices())
         await planner.prepareIfNeeded(goals: Goals(), today: day("2027-01-09"))
         #expect(planner.problem == ServerError.offline.message && !planner.isPreparing && planner.saved.proposal == nil)
+    }
+    private func new(_ id: String, _ slot: String = "Lunch", servings: Double = 2) throws -> NewRecipe {
+        try JSONDecoder().decode(NewRecipe.self, from: Data(#"{"slot":"\#(slot)","from":"example.com","source":"site","why":"Quick.","recipe":{"id":"\#(id)","title":"\#(id)","servings":\#(servings),"sourceUrl":"https://example.com/\#(id)"}}"#.utf8))
+    }
+    private func week(_ days: [String], planned: String = "[]") throws -> WeekSuggestion {
+        try JSONDecoder().decode(WeekSuggestion.self, from: Data(#"{"note":"","planned":\#(planned),"dinners":[\#(days.enumerated().map { #"{"date":"\#($1)","slot":"Lunch","kind":"cook","recipeId":"r\#($0)","title":"","image":"","calories":null,"protein":null,"estimated":false,"cookedBefore":true,"missing":0,"why":"","cookServings":2,"eatServings":2,"swaps":[]}"# }.joined(separator: ","))]}"#.utf8))
+    }
+    @Test func newRecipesFillOpenDaysThenSpreadOut() throws {
+        let period = PlanPeriod(week: day("2027-01-11"), from: day("2027-01-11"), through: day("2027-01-16"))
+        let start = try week(["2027-01-11", "2027-01-12", "2027-01-13", "2027-01-14"], planned: #"[{"date":"2027-01-15","slot":"Lunch"}]"#)
+        var set = start
+        set.add([try new("a"), try new("b"), try new("c"), try new("d", "Dinner")], over: start, slots: ["Lunch"], servings: 2, period: period)
+        #expect(set.dinners.map(\.choice.recipeId) == ["r0", "b", "r2", "c", "a"], "the open Saturday first, never the planned Friday")
+        #expect(set.found?.count == 3 && set.newRecipe("a")?.from == "example.com" && set.dinners[4].date == day("2027-01-16"))
+        let library = try library("r0", "r2")
+        set.tidy(library, today: day("2027-01-11"))
+        #expect(set.dinners.count == 5, "a new recipe stays though it isn't saved")
+        #expect(try JSONDecoder().decode(WeekSuggestion.self, from: JSONEncoder().encode(set)) == set)
+    }
+    @Test func whatThePersonChangedStays() throws {
+        let start = try week(["2027-01-11", "2027-01-12"]), period = PlanPeriod(week: day("2027-01-11"), from: day("2027-01-11"), through: day("2027-01-12"))
+        var set = start
+        set.swap("2027-01-11Lunch", to: DinnerChoice(try new("mine").recipe), recipeServings: 2)
+        set.skip("2027-01-12Lunch")
+        set.add([try new("a"), try new("b")], over: start, slots: ["Lunch"], servings: 2, period: period)
+        #expect(set.dinners.map(\.choice.recipeId) == ["mine"])
+    }
+    @Test func answersFromBeforeAreKept() throws {
+        let old = #"{"choices":{"slots":["Lunch"],"servings":3,"avoid":["dairy"],"firstWeekday":1,"makesWeeks":false},"finished":"2027-01-04"}"#
+        let saved = try JSONDecoder().decode(SavedPlanner.self, from: Data(old.utf8))
+        #expect(saved.choices == PlanChoices(slots: ["Lunch"], servings: 3, avoid: ["dairy"], firstWeekday: 1, makesWeeks: false))
+    }
+    @Test func newRecipesJoinOnceAndTroubleWaitsForThePerson() async throws {
+        let server = PlannerServer(fails: false, findsNew: true), planner = planner(server), saturday = day("2027-01-09")
+        planner.save(PlanChoices(slots: ["Lunch"], tastes: "Thai", newRecipes: 1))
+        for _ in 0..<2 { await planner.prepareIfNeeded(goals: Goals(), today: saturday) }
+        #expect(await server.asked.count == 2, "one set and one search, however often the app opens")
+        #expect(await server.asked.text("tastes", 1) == "Thai")
+        #expect(planner.saved.proposal?.week.found?.map(\.recipe.id) == ["thai"] && planner.saved.shown == [ShownRecipe(url: "https://example.com/thai", title: "Thai soup")])
+        let failing = PlannerServer(fails: false), other = self.planner(failing)
+        other.remove("user"); other.open("user")
+        other.save(PlanChoices(slots: ["Lunch"]))
+        for _ in 0..<2 { await other.prepareIfNeeded(goals: Goals(), today: saturday) }
+        #expect(await failing.asked.count == 2 && other.findingProblem != nil && !other.isFinding && other.saved.proposal != nil)
     }
     @Test func theReminderComesTwoDaysBefore() {
         #expect(WeekReminder.time(firstWeekday: 2).weekday == 7 && WeekReminder.time(firstWeekday: 1).weekday == 6 && WeekReminder.time(firstWeekday: 3).weekday == 1)

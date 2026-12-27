@@ -38,7 +38,7 @@ const isDinner = (recipe: Recipe) => {
     const names = kindOf(recipe);
     return !/(sauce|side|snack|dessert|pastr|breakfast|brunch|drink|bread|condiment|dressing|marinade)/.test(names) || /(entr[ée]e|dinner|main)/.test(names);
 };
-const suits: Record<Slot, (recipe: Recipe) => boolean> = {
+export const suits: Record<Slot, (recipe: Recipe) => boolean> = {
     Breakfast: recipe => /(breakfast|brunch)/.test(kindOf(recipe)),
     Lunch: recipe => /(lunch|salad|soup|sandwich|wrap|bowl)/.test(kindOf(recipe)) || isDinner(recipe),
     Dinner: isDinner,

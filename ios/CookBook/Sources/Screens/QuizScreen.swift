@@ -210,6 +210,12 @@ struct MealChoicesFields: View {
             if choices.makesWeeks { Toggle("Remind me when it’s ready", isOn: $remindsWeek) }
         } footer: { Text("A new set is ready two days before your week starts. Nothing joins the shared plan until you say so.") }
         Section {
+            TextField("Thai, spicy, one-pan, lots of vegetables", text: $choices.tastes, axis: .vertical).lineLimit(1...4)
+        } header: { Text("What do you like?") } footer: { Text("Foods, cuisines or ways of cooking. Claude also looks at the recipes you like best.") }
+        Section {
+            Stepper(choices.newRecipes == 0 ? "Only saved recipes" : "^[\(choices.newRecipes) new recipe](inflect: true) in each set", value: $choices.newRecipes, in: 0...7)
+        } footer: { Text("Claude looks for them on any recipe site and on YouTube. Each search uses some of your Claude API credit.") }
+        Section {
             ForEach(PlanChoices.commonFoods, id: \.self) { food in Toggle(Self.name(food), isOn: contains(food, \.avoid, order: PlanChoices.commonFoods)) }
             TextField("Others, like mushrooms, cilantro", text: $other).textInputAutocapitalization(.never)
         } header: { Text("Leave out") } footer: { Text("This goes by the names of ingredients. If you have an allergy, always check the recipe and the package yourself.") }

@@ -6,6 +6,11 @@ struct DinnerChoice: Codable, Equatable, Identifiable, Sendable {
     var estimated: Bool, cookedBefore: Bool, missing: Int, why: String
     var id: String { recipeId }
 }
+/// A recipe Claude found for the week, whole. It isn't in the cookbook until the plan is used.
+struct NewRecipe: Codable, Equatable, Sendable {
+    var slot: String, recipe: Recipe, from: String, source: String, why: String
+    var isVideo: Bool { source != "site" }
+}
 /// What the server suggests. Nothing here is on the plan yet.
 struct WeekSuggestion: Codable, Equatable, Sendable {
     struct Dinner: Codable, Equatable, Identifiable, Sendable {
@@ -15,6 +20,11 @@ struct WeekSuggestion: Codable, Equatable, Sendable {
         var cookServings: Double, eatServings: Double, swaps: [DinnerChoice]
         var id: String { date.text + slot }
         var isLeftover: Bool { kind == "leftover" }
+        /// Something to cook on an open day.
+        init(date: Day, slot: String, choice: DinnerChoice, cookServings: Double, eatServings: Double) {
+            (self.date, self.slot, kind, self.choice) = (date, slot, "cook", choice)
+            (self.cookServings, self.eatServings, swaps) = (cookServings, eatServings, [])
+        }
         private enum Keys: CodingKey { case date, slot, kind, batchId, leftoverOf, cookServings, eatServings, swaps }
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: Keys.self)
@@ -33,7 +43,37 @@ struct WeekSuggestion: Codable, Equatable, Sendable {
             try c.encode(cookServings, forKey: .cookServings); try c.encode(eatServings, forKey: .eatServings); try c.encode(swaps, forKey: .swaps)
         }
     }
+    /// A meal that was on the plan already.
+    struct Taken: Codable, Equatable, Sendable { var date: Day, slot: String }
     var dinners: [Dinner], note: String
+    var planned: [Taken]?
+    /// New recipes in this set that aren't saved yet.
+    var found: [NewRecipe]?
+
+    func newRecipe(_ id: String) -> NewRecipe? { found?.first { $0.recipe.id == id } }
+    /// Puts new recipes into the set: open meals first, then spread over the days in place of saved ones.
+    /// A meal that differs from `start` was changed by the person and is left alone.
+    mutating func add(_ new: [NewRecipe], over start: WeekSuggestion, slots: [String], servings: Double, period: PlanPeriod) {
+        for slot in slots {
+            var recipes = new.filter { $0.slot == slot }[...]
+            let taken = Set((dinners + start.dinners).map(\.id) + (planned ?? []).map { $0.date.text + $0.slot })
+            let open = (0..<period.days).map { period.from.adding($0) }.filter { !taken.contains($0.text + slot) }
+            let cooked = dinners.filter { $0.slot == slot && !$0.isLeftover && newRecipe($0.choice.recipeId) == nil && start.dinners.contains($0) }.map(\.id)
+            for day in open {
+                guard let next = recipes.popFirst() else { break }
+                found = (found ?? []) + [next]
+                dinners.append(Dinner(date: day, slot: slot, choice: DinnerChoice(next), cookServings: max(next.recipe.servings, servings), eatServings: servings))
+            }
+            let count = min(recipes.count, cooked.count)
+            for index in 0..<count {
+                guard let next = recipes.popFirst() else { break }
+                found = (found ?? []) + [next]
+                swap(cooked[(2 * index + 1) * cooked.count / (2 * count)], to: DinnerChoice(next), recipeServings: next.recipe.servings)
+            }
+        }
+        let order = { (dinner: Dinner) in dinner.date.text + String(PlanChoices.slotNames.firstIndex(of: dinner.slot) ?? 9) }
+        dinners.sort { order($0) < order($1) }
+    }
 
     /// Swaps still free to use: nothing else in this week has them.
     func swaps(for dinner: Dinner) -> [DinnerChoice] {
@@ -70,10 +110,11 @@ struct WeekSuggestion: Codable, Equatable, Sendable {
     /// Drops days that passed, meals planned meanwhile and recipes that are gone.
     mutating func tidy(_ library: RecipeLibrary, today: Day) {
         let taken = Set(library.plan.map { $0.date + $0.slot })
-        for dinner in dinners where dinner.date < today || taken.contains(dinner.id) || (library.byID[dinner.choice.recipeId] == nil && dinner.batchId == nil) { skip(dinner.id) }
+        for dinner in dinners where dinner.date < today || taken.contains(dinner.id) || (library.byID[dinner.choice.recipeId] == nil && dinner.batchId == nil && newRecipe(dinner.choice.recipeId) == nil) { skip(dinner.id) }
         let batches = Dictionary(library.batches.map { ($0.id, $0.remaining) }, uniquingKeysWith: { _, last in last })
         dinners.removeAll { dinner in dinner.batchId.map { (batches[$0] ?? 0) <= 0 } ?? false }
-        for index in dinners.indices { dinners[index].swaps.removeAll { library.byID[$0.recipeId] == nil } }
+        let new = Set((found ?? []).map(\.recipe.id))
+        for index in dinners.indices { dinners[index].swaps.removeAll { library.byID[$0.recipeId] == nil && !new.contains($0.recipeId) } }
     }
 
     struct Meal: Encodable, Equatable, Sendable {
@@ -88,6 +129,10 @@ extension DinnerChoice {
     init(_ recipe: Recipe) {
         self.init(recipeId: recipe.id, title: recipe.title, image: recipe.images.first ?? "", calories: recipe.nutrition?.calories, protein: recipe.nutrition?.protein,
                   estimated: recipe.nutrition?.estimated ?? false, cookedBefore: false, missing: 0, why: "Your pick.")
+    }
+    init(_ new: NewRecipe) {
+        self.init(new.recipe)
+        why = new.why
     }
 }
 
@@ -135,9 +180,16 @@ extension CookbookServer {
     /// Claude looks for recipes on the web and on YouTube. It gets what one meal should hold and what to leave out.
     func findRecipes(for slot: String, goals: Goals, choices: PlanChoices, wish: String) async throws -> [RecipeIdea] {
         struct Wanted: Encodable { let calories: Double?, protein: Double? }
-        struct Input: Encodable { let slot: String, goals: Wanted, avoid: [String], wish: String }
+        struct Input: Encodable { let slot: String, goals: Wanted, avoid: [String], wish: String, tastes: String }
         struct Answer: Decodable { let ideas: [RecipeIdea] }
-        return try await planner("planner/discover", Input(slot: slot, goals: Wanted(calories: goals[.calories], protein: goals[.protein]), avoid: choices.avoid, wish: wish), Answer.self, timeout: 90).ideas
+        return try await planner("planner/discover", Input(slot: slot, goals: Wanted(calories: goals[.calories], protein: goals[.protein]), avoid: choices.avoid, wish: wish, tastes: choices.tastes), Answer.self, timeout: 90).ideas
+    }
+    /// Claude finds new recipes for the week, and the server reads each one in full. Nothing is saved.
+    func findWeek(goals: Goals, choices: PlanChoices, shown: [ShownRecipe]) async throws -> [NewRecipe] {
+        struct Wanted: Encodable { let calories: Double?, protein: Double? }
+        struct Input: Encodable { let slots: [String], count: Int, goals: Wanted, avoid: [String], tastes: String, shown: [ShownRecipe] }
+        struct Answer: Decodable { let recipes: [NewRecipe] }
+        return try await planner("planner/new-recipes", Input(slots: choices.slots, count: choices.newRecipes, goals: Wanted(calories: goals[.calories], protein: goals[.protein]), avoid: choices.avoid, tastes: choices.tastes, shown: shown), Answer.self, timeout: 150).recipes
     }
     /// Recipes and videos the cookbook already collects for "Recommended for you".
     func recommendations() async throws -> [RecipeIdea] {

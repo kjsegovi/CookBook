@@ -151,6 +151,10 @@ export function createHandler(admin: SupabaseClient, allowedOrigins: string[], r
                 const { findRecipes } = await import('./new-recipes.ts');
                 return respond(json(await findRecipes((await store.snapshot()).state, await body(request, 20000), { key: options.claudeKey })));
             }
+            if (path === 'planner/new-recipes' && request.method === 'POST') {
+                const { findWeek } = await import('./new-recipes.ts');
+                return respond(json(await findWeek((await store.snapshot()).state, await body(request, 40000), { key: options.claudeKey })));
+            }
             if (path === 'recipes/read' && request.method === 'POST') {
                 const { readRecipe } = await import('./new-recipes.ts');
                 return respond(json(await readRecipe((await body(request, 400000)).text, { key: options.claudeKey })));
