@@ -57,7 +57,7 @@ enum Meal: String, Codable, CaseIterable, Identifiable, Sendable {
 }
 
 struct LoggedFood: Codable, Hashable, Sendable {
-    var name: String, brand: String?
+    var name: String, brand: String? = nil
     var meal: Meal
     var amounts: Amounts
     /// "2 × 1 large", kept so the amount can be changed later. Both are missing when only calories were typed in.
