@@ -33,7 +33,7 @@ struct TodayScreen: View {
                     Label(problem, systemImage: "wifi.slash").font(.callout).foregroundStyle(.muted)
                 }
                 Section {
-                    DaySummary(totals: totals, goals: kitchen.goals(on: day), planned: kitchen.plannedDinner(on: day).flatMap { kitchen.library.byID[$0.recipeId]?.nutrition?.calories }, setGoal: { sheet = .goals })
+                    DaySummary(totals: totals, goals: kitchen.goals(on: day), planned: plannedCalories(totals), setGoal: { sheet = .goals })
                     NavigationLink("Full nutrition") { NutritionScreen(title: day.title, totals: totals) }
                 }
                 WaterSection(totals: totals, goal: diary.log.goals.values.waterMilliliters, day: day, another: { sheet = .drink(day) }, edit: { sheet = .edit($0) })
@@ -88,6 +88,11 @@ struct TodayScreen: View {
         }
         .onChange(of: scenePhase) { _, phase in if phase == .active { moveToToday() } }
         .onChange(of: Wayfinder.shared.place, initial: true) { _, place in if let place { go(to: place) } }
+    }
+    /// Counts only until some dinner is logged, whether or not it was the planned one.
+    private func plannedCalories(_ totals: DayTotals) -> Double? {
+        guard !totals.entries.contains(where: { $0.food?.meal == .dinner }) else { return nil }
+        return kitchen.plannedDinner(on: day).flatMap { kitchen.library.byID[$0.recipeId]?.nutrition?.calories }
     }
     /// Opens what a widget or control asked for.
     private func go(to place: AppPlace) {
