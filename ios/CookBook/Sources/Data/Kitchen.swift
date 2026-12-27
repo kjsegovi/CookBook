@@ -17,19 +17,22 @@ final class Kitchen {
     /// Goes up after each good refresh, so photos that failed earlier try again.
     private(set) var refreshes = 0
 
+    /// This person's own log. Never part of the shared cookbook.
+    let diary: Diary
     @ObservationIgnored let photos: PhotoStore
     @ObservationIgnored private let keeper: SessionKeeper
-    @ObservationIgnored private let server: CookbookServer
+    @ObservationIgnored let server: CookbookServer
     @ObservationIgnored private let files: CookbookFiles
     @ObservationIgnored private var saved: SavedCookbook?
     @ObservationIgnored private var userID: String?
     @ObservationIgnored private var refreshing: Task<Void, Never>?
 
     init(backend: Backend = .current, transport: any Transport = WebTransport(), vault: any SessionVault = KeychainVault(),
-         files: CookbookFiles = CookbookFiles(), photoFolder: URL? = nil) {
+         files: CookbookFiles = CookbookFiles(), logs: LogFiles = LogFiles(), photoFolder: URL? = nil) {
         let keeper = SessionKeeper(backend: backend, transport: transport, vault: vault)
         let server = CookbookServer(backend: backend, transport: transport, keeper: keeper)
         (self.keeper, self.server) = (keeper, server)
+        diary = Diary(server: server, files: logs)
         photos = photoFolder.map { PhotoStore(server: server, transport: transport, folder: $0) } ?? PhotoStore(server: server, transport: transport)
         self.files = files
     }
@@ -43,11 +46,16 @@ final class Kitchen {
         do { await open(try await keeper.signIn(email: email.trimmingCharacters(in: .whitespacesAndNewlines), password: password)) }
         catch { problem = (error as? ServerError)?.message ?? ServerError.offline.message }
     }
-    /// Signing out on purpose removes this account's recipes and photos from the phone.
+    /// Signing out on purpose removes this account's recipes, photos and log from the phone.
     func signOut() async {
         let account = userID
+        // Last chance for entries that are only on this phone.
+        await diary.sync()
         close(saying: nil)
-        if let account { files.remove(account) }
+        if let account {
+            files.remove(account)
+            await diary.remove(account)
+        }
         await photos.removeAll()
         await keeper.signOut()
     }
@@ -56,12 +64,16 @@ final class Kitchen {
         userID = session.userID
         email = session.email
         let files = files
+        await diary.open(session.userID)
         if let copy = await Self.load(files, session.userID) { await show(copy) }
         phase = .open
+        async let log: Void = diary.sync()
         await refresh()
+        await log
     }
     private func close(saying message: String?) {
         refreshing?.cancel()
+        diary.close()
         (refreshing, userID, saved) = (nil, nil, nil)
         library = RecipeLibrary()
         (email, hasCookbook, isRefreshing, problem) = ("", false, false, message)
@@ -76,6 +88,13 @@ final class Kitchen {
         let task = Task { await update(account) }
         refreshing = task
         await task.value
+    }
+    /// Saves a recipe's nutrition for everyone at home, then reads the recipe back.
+    func save(_ nutrition: Recipe.Nutrition, recipe id: String, updatedAt: String) async throws {
+        try await server.save(nutrition, recipe: id, updatedAt: updatedAt)
+        // A refresh already on its way may have been answered before the save.
+        await refreshing?.value
+        await refresh()
     }
     private func update(_ account: String) async {
         let result: Result<SavedCookbook, any Error>

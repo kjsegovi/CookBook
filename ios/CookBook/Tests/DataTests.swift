@@ -148,7 +148,7 @@ struct ServerTests {
 
 @MainActor struct KitchenTests {
     private func kitchen(_ vault: MemoryVault, _ folder: URL, _ answer: @escaping @Sendable (URLRequest) async throws -> (Int, String)) -> Kitchen {
-        Kitchen(backend: backend, transport: FakeTransport(answer: answer), vault: vault, files: CookbookFiles(folder: folder), photoFolder: folder.appending(path: "photos"))
+        Kitchen(backend: backend, transport: FakeTransport(answer: answer), vault: vault, files: CookbookFiles(folder: folder), logs: LogFiles(folder: folder.appending(path: "logs")), photoFolder: folder.appending(path: "photos"))
     }
     @Test func opensSavedRecipesWithoutAConnection() async {
         let folder = tempFolder(), vault = MemoryVault()

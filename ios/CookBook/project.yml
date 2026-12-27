@@ -38,7 +38,8 @@ targets:
     info:
       path: Info.plist
       properties:
-        CFBundleDisplayName: CookBook
+        CFBundleDisplayName: HealthyTracking
+        NSCameraUsageDescription: Scans the barcode on a food package so you can log it.
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CookBookURL: $(COOKBOOK_URL)

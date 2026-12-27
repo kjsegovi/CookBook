@@ -11,7 +11,8 @@ struct SignInScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Welcome to your kitchen.").font(.heading(.largeTitle)).padding(.bottom, 8)
+                Text("HealthyTracking").font(.heading(.largeTitle)).accessibilityAddTraits(.isHeader)
+                Text("Your food and water, beside the recipes you cook. Use the CookBook sign-in you already have.").foregroundStyle(.muted).padding(.bottom, 8)
                 TextField("Email", text: $email)
                     .textContentType(.username).keyboardType(.emailAddress)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()

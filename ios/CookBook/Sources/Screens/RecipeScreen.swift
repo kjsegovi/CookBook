@@ -7,6 +7,7 @@ struct RecipeScreen: View {
     @Environment(Kitchen.self) private var kitchen
     @State private var servings: Double
     @State private var photo: String?
+    @State private var isLogging = false
 
     init(recipe: Recipe, open: @escaping (String) -> Void, cook: @escaping (Double) -> Void) {
         (self.recipe, self.open, self.cook) = (recipe, open, cook)
@@ -19,6 +20,10 @@ struct RecipeScreen: View {
             VStack(alignment: .leading, spacing: 28) {
                 if !recipe.images.isEmpty { RecipePhotos(photos: recipe.images, selected: $photo) }
                 RecipeIntro(recipe: recipe)
+                Button { isLogging = true } label: {
+                    Label(recipe.nutrition?.calories.map { "Log my portion, \(Nutrient.calories.text($0)) calories a serving" } ?? "Log my portion", systemImage: "plus")
+                }
+                .buttonStyle(.borderedProminent)
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Ingredients").font(.heading(.title2))
                     ServingsStepper(servings: $servings, original: recipe.servings)
@@ -32,6 +37,7 @@ struct RecipeScreen: View {
                     }
                 }
                 if let nutrition = recipe.nutrition { NutritionFacts(nutrition: nutrition) }
+                NavigationLink(recipe.nutrition?.calories == nil ? "Work out the calories" : "Check the calories") { EstimateScreen(recipe: recipe) }
                 RelatedRecipes(recipes: recipe.related.compactMap { kitchen.library.byID[$0] }.map { ($0.id, $0.title) }, open: open)
                 CookingHistory(batches: kitchen.library.history(of: recipe.id))
             }
@@ -42,6 +48,12 @@ struct RecipeScreen: View {
         .background(.paper)
         .navigationTitle(recipe.title)
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $isLogging) {
+            NavigationStack {
+                LogRecipeScreen(recipe: recipe, day: .today, meal: .at(), done: { isLogging = false })
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { isLogging = false } } }
+            }
+        }
         .toolbar {
             if !recipe.steps.isEmpty {
                 ToolbarItem(placement: .primaryAction) { Button("Cook", systemImage: "frying.pan") { cook(servings) } }

@@ -19,15 +19,18 @@ enum ServerError: Error, Equatable {
     case offline
     case server(Int)
     case unreadable
+    /// The server explained what was wrong, in words meant for the person.
+    case explained(String)
 
     var message: String {
         switch self {
         case .wrongPassword: "That email and password didn’t match. Please try again."
         case .unconfirmedEmail: "This login isn’t confirmed yet. Confirm it in Supabase, then try again."
         case .signedOut: "Please sign in again to open your cookbook."
-        case .offline: "CookBook can’t be reached. Check your connection."
-        case .server: "CookBook is busy right now. Please try again."
-        case .unreadable: "The answer from CookBook couldn’t be read. Please try again."
+        case .offline: "HealthyTracking can’t be reached. Check your connection."
+        case .server: "HealthyTracking is busy right now. Please try again."
+        case .unreadable: "The answer couldn’t be read. Please try again."
+        case .explained(let text): text
         }
     }
 }
@@ -163,7 +166,7 @@ actor SessionKeeper {
     }
 }
 
-/// The calls this app makes. Everything here only reads.
+/// The calls this app makes. The cookbook is shared at home; the health log belongs to the person signed in.
 struct CookbookServer: Sendable {
     let backend: Backend, transport: any Transport, keeper: SessionKeeper
 
@@ -200,7 +203,44 @@ struct CookbookServer: Sendable {
         return answer.urls
     }
 
-    private func post(_ path: String, _ body: Data) async throws -> Data {
+    /// Saves this phone's changes to the person's own log and reads what changed elsewhere.
+    @concurrent func syncLog(_ changes: [LogChange], goals: LogReply.Goal?, since: Int) async throws -> LogReply {
+        struct Input: Encodable { let changes: [LogChange], new_goals: LogReply.Goal?, since: Int }
+        let data = try await post("rest/v1/rpc/sync_health_log", try LogCoding.encoder().encode(Input(changes: changes, new_goals: goals, since: since)))
+        guard let reply = try? LogCoding.decoder().decode(LogReply.self, from: data) else { throw ServerError.unreadable }
+        return reply
+    }
+
+    func searchFoods(_ text: String) async throws -> [Food] {
+        struct Answer: Decodable { let foods: [Food] }
+        return try await ask("foods/search", ["query": text], Answer.self).foods
+    }
+    /// Nil when neither food database knows the barcode.
+    func food(barcode: String) async throws -> Food? {
+        struct Answer: Decodable { let food: Food? }
+        return try await ask("foods/barcode", ["code": barcode], Answer.self).food
+    }
+    /// The same food with all its household measures, like "1 cup" and "1 large".
+    func fullFood(_ id: String) async throws -> Food? {
+        struct Answer: Decodable { let food: Food? }
+        return try await ask("foods/details", ["id": id], Answer.self).food
+    }
+    func estimate(recipe id: String) async throws -> RecipeEstimate { try await ask("foods/estimate", ["recipeId": id], RecipeEstimate.self) }
+
+    /// Saves nutrition to the shared recipe, unless someone changed the recipe after `updatedAt`.
+    func save(_ nutrition: Recipe.Nutrition, recipe id: String, updatedAt: String) async throws {
+        struct Changes: Encodable { let nutrition: Recipe.Nutrition }
+        struct Payload: Encodable { let recipeId: String, expectedUpdatedAt: String, changes: Changes }
+        struct Input: Encodable { let type = "recipe.update", id = UUID().uuidString, response = "delta", payload: Payload }
+        _ = try await post("functions/v1/cookbook/command", try JSONEncoder().encode(Input(payload: Payload(recipeId: id, expectedUpdatedAt: updatedAt, changes: Changes(nutrition: nutrition)))), explains: true)
+    }
+    private func ask<Answer: Decodable>(_ path: String, _ body: [String: String], _ type: Answer.Type) async throws -> Answer {
+        let data = try await post("functions/v1/cookbook/" + path, try JSONEncoder().encode(body), explains: true)
+        guard let answer = try? JSONDecoder().decode(Answer.self, from: data) else { throw ServerError.unreadable }
+        return answer
+    }
+
+    private func post(_ path: String, _ body: Data, explains: Bool = false) async throws -> Data {
         var token = try await keeper.token()
         for attempt in 0..<2 {
             var request = URLRequest(url: backend.url.appending(path: path))
@@ -211,7 +251,11 @@ struct CookbookServer: Sendable {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             let (data, status) = try await transport.send(request)
             if status == 200 { return data }
-            guard Self.isDenied(status, data) else { throw ServerError.server(status) }
+            guard Self.isDenied(status, data) else {
+                struct Explanation: Decodable { let error: String }
+                if explains, let text = (try? JSONDecoder().decode(Explanation.self, from: data))?.error, !text.isEmpty { throw ServerError.explained(text) }
+                throw ServerError.server(status)
+            }
             if attempt == 0 { token = try await keeper.renew(after: token) }
         }
         await keeper.forget()
