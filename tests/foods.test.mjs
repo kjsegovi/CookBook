@@ -133,6 +133,31 @@ test('a recipe estimate shows what was counted and what was not', async () => {
     assert.equal(seen.filter(r => r.url.pathname.endsWith('/foods')).length, 1, 'household measures come in one request');
 });
 
+// The order and names USDA answered with in December 2026, shortened.
+const RICE = ['Beans and white rice', 'Rice, white, puffed', 'Rice, white, cooked, glutinous', 'Flour, rice, white, unenriched', 'Rice flour, white, unenriched', 'Rice, white, cooked, no added fat', 'Rice, white, glutinous, unenriched, uncooked', 'Rice, white, with corn, no added fat', 'White rice, flour, pre-gelatinized', 'Rice mix, white and wild, flavored, unprepared', 'Rice, white, long grain, unenriched, raw', 'Rice, white, medium-grain, cooked, unenriched', 'Rice, white, medium-grain, raw, unenriched'];
+const EGGS = ['Eggs, Grade A, Large, egg white', 'Eggs, Grade A, Large, egg whole', 'Eggs, Grade A, Large, egg yolk', 'Egg, Benedict', 'Egg, creamed', 'Egg, deviled', 'Bagels, egg', 'Egg burrito', 'Egg omelet or scrambled egg, no added fat', 'Duck egg, cooked', 'Egg, whole, pickled', 'Egg, whole, raw'];
+
+test('plain ingredients win over dishes and processed foods in real USDA answers', () => {
+    const best = (name, list) => rankFoods(name, list.map((text, i) => usdaFood(plain(i + 1, text, 100))))[0].name;
+    assert.equal(best('white rice', RICE), 'Rice, white, long grain, unenriched, raw');
+    assert.equal(best('eggs', EGGS), 'Egg, whole, raw');
+    assert.match(best('rice flour', RICE), /flour/i, 'flour is right when the recipe says flour');
+});
+
+test('an estimate reads far enough down and picks a close match whose measures fit', async () => {
+    const { seen, sources } = web(({ url, body }) => {
+        if (url.pathname.endsWith('/foods')) return body.fdcIds.map(id => ({ fdcId: id, description: 'full', foodNutrients: [], foodPortions: id === 13 ? [{ amount: 1, modifier: 'cup', gramWeight: 195 }] : [] }));
+        return { foods: RICE.map((text, i) => plain(i + 1, text, 365)).slice(0, body.pageSize) };
+    });
+    const [cups, pounds] = await estimateRecipe(['2 cups white rice', '1 lb white rice'].map(parseIngredient), sources());
+    assert.deepEqual([cups.status, cups.food.name, cups.grams], ['counted', 'Rice, white, medium-grain, raw, unenriched', 390]);
+    assert.equal(cups.choices[0].id, cups.food.id, 'the chosen food leads the choices');
+    assert.equal(new Set(cups.choices.map(f => f.id)).size, cups.choices.length);
+    assert.equal(pounds.food.name, 'Rice, white, long grain, unenriched, raw', 'a weight needs no measure');
+    assert.ok(seen[0].body.pageSize >= 50);
+    assert.equal(seen.length, 2, 'one search and one request for measures');
+});
+
 test('the routes need a login and answer over the API', async t => {
     const { get } = web(({ url, body }) => url.pathname.endsWith('/foods') ? [] : { foods: body?.dataType?.includes('Branded') ? [] : [plain(1, 'Rice, white, raw', 365)] });
     const original = globalThis.fetch; t.after(() => { globalThis.fetch = original; }); globalThis.fetch = get;
