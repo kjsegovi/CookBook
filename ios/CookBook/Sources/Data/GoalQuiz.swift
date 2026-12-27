@@ -61,7 +61,7 @@ struct GoalQuiz: Codable, Equatable, Sendable {
         var notes: [String] = []
     }
 
-    /// Daily goals from the answers. Water, steps and other goals the person already has are kept.
+    /// Daily goals from the answers. A water goal, steps and other goals the person already has are kept.
     func result(keeping old: Goals = Goals()) -> Result {
         guard isComplete, let age, let centimeters, let kilograms else { return Result(goals: nil) }
         if age < 18 { return Result(goals: nil, notes: ["Under 18, bodies are still growing, so these formulas don’t fit. A doctor or dietitian can help with numbers. You can still plan meals here."]) }
@@ -109,8 +109,16 @@ struct GoalQuiz: Codable, Equatable, Sendable {
         goals[.saturatedFat] = (calories * 0.1 / 9).rounded(.down)
         goals[.sodium] = 2300
         for (nutrient, amount) in Self.vitaminsAndMinerals(age: age, formula) { goals[nutrient] = amount }
+        if old.waterMilliliters == nil { goals.waterMilliliters = drinks }
         if let goalWeight { goals.weightKilograms = goalWeight } else if old.weightKilograms != nil { goals.weightKilograms = nil }
         return Result(goals: goals, notes: notes)
+    }
+
+    /// About 9 cups a day for women and 13 for men: what comes from drinks in the water amounts
+    /// of the National Academies. The rest of a day's water is in food.
+    var drinks: Double {
+        let cups: Double = switch formula { case .female: 9; case .male: 13; case .between: 11 }
+        return cups * 236.588
     }
 
     /// Recommended daily amounts for adults, from the Dietary Reference Intakes shared by the US and Canada.

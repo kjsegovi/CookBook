@@ -15,6 +15,7 @@ struct QuizScreen: View {
     @State private var notes: [String] = []
     @State private var hasGoals = false
     @State private var hasLoaded = false
+    private let units = Units()
 
     private var steps: [Step] { Step.allCases.filter { step in skipsNumbers ? [.aim, .meals].contains(step) : step != .pace || quiz.aim != .keep } }
     private var isLast: Bool { step == steps.last }
@@ -103,6 +104,9 @@ struct QuizScreen: View {
             } header: { Text("Each day") } footer: {
                 Text("Worked out with a common formula (Mifflin-St Jeor) and the recommended daily amounts for adults. It’s a starting point, not medical advice. Change any number you like.")
             }
+            Section {
+                NumberField("Water", value: Binding(get: { goals.waterMilliliters.map { units.volume($0).rounded() } }, set: { goals.waterMilliliters = $0.map(units.milliliters) }), unit: units.volumeName)
+            } footer: { Text("A usual amount for adults from all drinks, not only water. You may need more in the heat or when you exercise. If a doctor limits what you drink, use their number.") }
         }
     }
     private func field(_ nutrient: Nutrient) -> some View {
