@@ -11,6 +11,7 @@ import { beginRemindersSync, finishRemindersSync, remindersSyncStatus } from './
 
 // Loaded on demand so other requests don't pay for feed parsing at cold start.
 const recommendations = () => import('./recommendations.ts');
+const foods = () => import('./foods.ts');
 // Constant-time comparison for the optional scheduled-refresh secret.
 function sameSecret(given: string | null, expected: string) {
     if (!given || given.length !== expected.length) return false;
@@ -23,6 +24,10 @@ export type HandlerOptions = {
     youtubeKey?: string;
     /** Lets a daily schedule refresh recommendations without a login (optional, 32+ characters). */
     cronSecret?: string;
+    /** USDA FoodData Central key for food search (free; without it USDA allows only a few lookups an hour). */
+    usdaKey?: string;
+    /** How Open Food Facts can reach the operator, sent with lookups (optional). */
+    foodContact?: string;
 };
 
 export function createHandler(admin: SupabaseClient, allowedOrigins: string[], remindersSecret?: string, options: HandlerOptions = {}) {
@@ -95,6 +100,19 @@ export function createHandler(admin: SupabaseClient, allowedOrigins: string[], r
             if (path === 'recommendations' && request.method === 'GET') return respond(json({ recommendations: await (await recommendations()).listRecommendations(admin, householdId) }));
             if (path === 'recommendations/dismiss' && request.method === 'POST') return respond(json(await (await recommendations()).dismissRecommendation(admin, householdId, await body(request, 2000))));
             if (path === 'recommendations/refresh' && request.method === 'POST') return respond(json(await (await recommendations()).refreshRecommendations(admin, householdId, (await store.snapshot()).state, { youtubeKey: options.youtubeKey })));
+            // Food lookups for the health log. The log itself never passes through here:
+            // each phone reads and writes its own through sync_health_log.
+            if (path.startsWith('foods/')) {
+                const { foodSources, estimateRecipe } = await foods(), sources = foodSources({ usdaKey: options.usdaKey, contact: options.foodContact });
+                if (path === 'foods/search' && request.method === 'POST') return respond(json({ foods: await sources.search((await body(request, 2000)).query) }));
+                if (path === 'foods/barcode' && request.method === 'POST') return respond(json({ food: await sources.byBarcode((await body(request, 2000)).code) }));
+                if (path === 'foods/details' && request.method === 'POST') return respond(json({ food: (await sources.details([String((await body(request, 2000)).id ?? '')]))[0] ?? null }));
+                if (path === 'foods/estimate' && request.method === 'POST') {
+                    const { recipeId } = await body(request, 2000), recipe = (await store.snapshot()).state.recipes.find(r => r.id === recipeId);
+                    if (!recipe) throw new DomainError('This recipe was removed. Refresh and choose another.', 404);
+                    return respond(json({ updatedAt: recipe.updatedAt, lines: await estimateRecipe(recipe.ingredients, sources) }));
+                }
+            }
             if (path === 'export' && request.method === 'GET') return respond(json({ format: 'cookbook-household-v1', exportedAt: new Date().toISOString(), ...await store.snapshot() }));
             if (path === 'restore' && request.method === 'POST') {
                 const state = readBackup(await body(request, 20000000)), current = await store.snapshot(); // up to 2,000 recipes

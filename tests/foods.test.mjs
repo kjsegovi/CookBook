@@ -1,0 +1,150 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { initialState, blankRecipe, parseIngredient } from '../supabase/functions/_shared/domain.ts';
+import { applyCommand } from '../supabase/functions/_shared/commands.ts';
+import { barcode, estimateRecipe, foodSources, gramsOf, openFoodFactsFood, rankFoods, usdaFood } from '../supabase/functions/_shared/foods.ts';
+import { fixture } from './fixtures/backend.mjs';
+
+// Made-up foods in the shape each service answers with.
+const nutrients = (kcal, protein = 1, carbs = 2, fat = 3) => [
+    { nutrientId: 1008, unitName: 'KCAL', value: kcal }, { nutrientId: 1003, unitName: 'G', value: protein },
+    { nutrientId: 1005, unitName: 'G', value: carbs }, { nutrientId: 1004, unitName: 'G', value: fat },
+];
+const plain = (fdcId, description, kcal, extra = {}) => ({ fdcId, description, dataType: 'SR Legacy', foodNutrients: nutrients(kcal), ...extra });
+const bar = { fdcId: 900, description: 'SAMPLE OAT BAR', dataType: 'Branded', brandOwner: 'SAMPLE FOODS', gtinUpc: '00012345678905', servingSize: 40, servingSizeUnit: 'g', householdServingFullText: '1 BAR', foodNutrients: nutrients(400, 10, 60, 12) };
+const product = { product_name: 'Sample oat bar', brands: 'Sample,Other', serving_size: '1 bar (40 g)', serving_quantity: '40', nutriments: { 'energy-kcal_100g': 410, proteins_100g: 9, carbohydrates_100g: 61, fat_100g: 13, sodium_100g: 0.25, 'vitamin-d_100g': 0.000002 } };
+const CODE = '012345678905';
+
+function web(routes) {
+    const seen = [];
+    const get = async (input, init = {}) => {
+        const url = new URL(String(input)), body = init.body ? JSON.parse(init.body) : null;
+        seen.push({ url, body, headers: init.headers });
+        const answer = await routes({ url, body });
+        return answer instanceof Response ? answer : answer === null ? new Response('{"status":0}', { status: 404 }) : Response.json(answer);
+    };
+    return { seen, sources: options => foodSources({ usdaKey: 'test-key', fetch: get, ...options }), get };
+}
+
+test('USDA foods keep amounts per 100 g, convert units and leave unknown amounts out', () => {
+    const food = usdaFood({ ...plain(7, 'Milk, whole', 61), foodNutrients: [...nutrients(61), { nutrientId: 1110, unitName: 'IU', value: 51 }, { nutrientId: 1177, unitName: 'UG', value: 5 }, { nutrientId: 1104, unitName: 'IU', value: 162 }, { nutrientId: 1093, unitName: 'MG', value: 43 }, { nutrientId: 1087, unitName: 'MG', value: null }] });
+    assert.deepEqual(food.per100, { calories: 61, protein: 1, carbs: 2, fat: 3, sodium: 43, folate: 5, vitaminD: 1.275 });
+    const full = usdaFood({ fdcId: 8, description: 'Egg, whole, raw', foodNutrients: [{ nutrient: { id: 2047, unitName: 'kcal' }, amount: 140 }, { nutrient: { id: 1062, unitName: 'kJ' }, amount: 600 }], foodPortions: [{ amount: 1, modifier: 'large', gramWeight: 50, measureUnit: { name: 'undetermined' } }, { portionDescription: 'Quantity not specified', gramWeight: 60 }, { amount: 1, measureUnit: { name: 'cup' }, gramWeight: 243 }] });
+    assert.equal(full.per100.calories, 140);
+    assert.deepEqual(full.portions, [{ label: '1 large', quantity: 50 }, { label: '1 cup', quantity: 243 }]);
+    assert.equal(usdaFood({ fdcId: 0, description: 'x' }), null);
+    assert.equal(usdaFood({ fdcId: 1, description: '' }), null);
+});
+
+test('packages keep their serving, and drinks are measured in ml', () => {
+    const food = usdaFood(bar);
+    assert.equal(food.name, 'Sample oat bar');
+    assert.equal(food.brand, 'Sample foods');
+    assert.deepEqual(food.portions, [{ label: '1 serving (1 bar)', quantity: 40 }]);
+    assert.equal(usdaFood({ ...bar, servingSize: 355, servingSizeUnit: 'MLT' }).basis, 'ml');
+    assert.deepEqual(usdaFood({ ...bar, servingSizeUnit: 'IU' }).portions, []);
+});
+
+test('Open Food Facts amounts move from grams to the usual units', () => {
+    const food = openFoodFactsFood(product, CODE);
+    assert.deepEqual(food.per100, { calories: 410, protein: 9, carbs: 61, fat: 13, sodium: 250, vitaminD: 2 });
+    assert.deepEqual(food.portions, [{ label: '1 serving (1 bar (40 g))', quantity: 40 }]);
+    assert.equal(openFoodFactsFood({ product_name: 'x', nutriments: { energy_100g: 418.4 } }, CODE).per100.calories, 100);
+    // Typing mistakes in volunteer data don't become a million calories.
+    assert.deepEqual(openFoodFactsFood({ product_name: 'x', nutriments: { 'energy-kcal_100g': 99999, proteins_100g: 900, fat_100g: -1 } }, CODE).per100, {});
+    assert.equal(openFoodFactsFood({ product_name: '', nutriments: {} }, CODE), null);
+});
+
+test('barcodes need the right length and check digit', () => {
+    assert.equal(barcode(' 0123-4567 8905 '), CODE);
+    assert.equal(barcode('4006381333931'), '4006381333931');
+    assert.equal(barcode('96385074'), '96385074');
+    for (const bad of ['012345678906', '123', 'https://example.test', '', null, '0123456789051234']) assert.throws(() => barcode(bad), { status: 400 });
+});
+
+test('search asks for plain foods and packages, plain first, and skips foods without calories', async () => {
+    const { seen, sources } = web(({ body }) => ({ foods: body.dataType.includes('Branded') ? [bar] : [plain(1, 'Oats, raw', 380), { ...plain(2, 'Oat bran', 1), foodNutrients: [] }] }));
+    assert.deepEqual((await sources().search(' oat <bar> ')).map(f => f.id), ['usda:1', 'usda:900']);
+    assert.equal(seen[0].body.query, 'oat  bar');
+    assert.equal(seen[0].url.searchParams.get('api_key'), 'test-key');
+    await assert.rejects(sources().search('a'), /two letters/);
+});
+
+test('a barcode uses the more complete record, and one service failing is not a failure', async () => {
+    const both = web(({ url }) => url.hostname === 'world.openfoodfacts.org' ? { status: 1, product } : { foods: [bar] });
+    assert.equal((await both.sources().byBarcode(CODE)).id, 'off:' + CODE);
+    assert.equal(both.seen.find(r => r.url.hostname === 'world.openfoodfacts.org').headers['User-Agent'], 'HealthyTracking/1.0');
+    const patchy = web(({ url }) => url.hostname === 'world.openfoodfacts.org' ? { status: 1, product: { ...product, nutriments: { 'energy-kcal_100g': 410 } } } : { foods: [bar] });
+    assert.equal((await patchy.sources().byBarcode(CODE)).id, 'usda:900');
+    const down = web(({ url }) => url.hostname === 'world.openfoodfacts.org' ? new Response('', { status: 500 }) : { foods: [bar] });
+    assert.equal((await down.sources().byBarcode(CODE)).id, 'usda:900');
+    // USDA search can answer with other products; only the same barcode counts.
+    const other = web(({ url }) => url.hostname === 'world.openfoodfacts.org' ? null : { foods: [{ ...bar, gtinUpc: '4006381333931' }] });
+    assert.equal(await other.sources().byBarcode(CODE), null);
+    const offline = web(() => { throw new TypeError('no network'); });
+    await assert.rejects(offline.sources().byBarcode(CODE), { status: 503 });
+});
+
+test('limits and refusals say what to do next', async () => {
+    const limited = web(() => new Response('', { status: 429 }));
+    await assert.rejects(limited.sources().search('rice'), /hourly limit/);
+    const broken = web(() => new Response('<html>'));
+    await assert.rejects(broken.sources().search('rice'), /couldn’t be read/);
+});
+
+test('ingredients prefer the raw plain food over prepared ones', () => {
+    const foods = [plain(1, 'Onion rings, breaded, frozen', 270), plain(2, 'Onions, cooked, boiled', 44), plain(3, 'Babyfood, onions', 30), plain(4, 'Onions, raw', 40), plain(5, 'Leeks, raw', 61)].map(usdaFood);
+    assert.deepEqual(rankFoods('large yellow onion, chopped', foods).map(f => f.id).slice(0, 1), ['usda:4']);
+    assert.ok(!rankFoods('onion', foods).some(f => f.id === 'usda:5'));
+});
+
+test('weights come from the recipe or the food’s own measures, never a guess', () => {
+    const food = usdaFood(plain(1, 'Flour', 364, { foodMeasures: [{ disseminationText: '1 cup', gramWeight: 125 }] }));
+    const egg = usdaFood(plain(2, 'Egg, whole, raw', 143, { foodMeasures: [{ disseminationText: '1 small', gramWeight: 38 }, { disseminationText: '1 large', gramWeight: 50 }] }));
+    const garlic = usdaFood(plain(3, 'Garlic, raw', 149, { foodMeasures: [{ disseminationText: '3 cloves', gramWeight: 9 }] }));
+    const bare = usdaFood(plain(4, 'Something', 100));
+    const grams = (text, f) => { const value = gramsOf(parseIngredient(text), f); return value === null ? null : Math.round(value); };
+    assert.equal(grams('2 cups flour', food), 250);
+    assert.equal(grams('8 tbsp flour', food), 63);
+    assert.equal(grams('1 lb flour', food), 454);
+    assert.equal(grams('3 eggs', egg), 150);
+    assert.equal(grams('2 small eggs', egg), 76);
+    assert.equal(grams('2 cloves garlic', garlic), 6);
+    assert.equal(grams('1 cup water', bare), 237);
+    assert.equal(grams('1 cup something', bare), null);
+    assert.equal(grams('2 something', bare), null);
+    assert.equal(grams('salt', bare), null);
+});
+
+test('a recipe estimate shows what was counted and what was not', async () => {
+    const { seen, sources } = web(({ url, body }) => {
+        if (url.pathname.endsWith('/foods')) return body.fdcIds.map(id => ({ fdcId: id, description: 'full', foodNutrients: [], foodPortions: [{ amount: 1, measureUnit: { name: 'cup' }, gramWeight: 185 }] }));
+        const words = body.query;
+        if (words === 'rice') return { foods: [plain(1, 'Rice, white, raw', 365)] };
+        if (words === 'boneless skinless chicken thigh') return { foods: [] };
+        if (words === 'chicken thigh') return { foods: [plain(2, 'Chicken, thigh, raw', 121)] };
+        if (words === 'salt') return { foods: [plain(3, 'Salt, table', 0)] };
+        return { foods: [] };
+    });
+    const lines = ['2 cups rice', '1 lb boneless skinless chicken thighs', 'salt', '1 tsp moonbeam dust'].map(parseIngredient);
+    const result = await estimateRecipe(lines, sources());
+    assert.deepEqual(result.map(l => [l.status, l.food?.id ?? null, l.grams && Math.round(l.grams)]), [['counted', 'usda:1', 370], ['counted', 'usda:2', 454], ['noAmount', 'usda:3', null], ['noFood', null, null]]);
+    assert.deepEqual(result.map(l => l.ingredientId), lines.map(l => l.id));
+    assert.equal(seen.filter(r => r.url.pathname.endsWith('/foods')).length, 1, 'household measures come in one request');
+});
+
+test('the routes need a login and answer over the API', async t => {
+    const { get } = web(({ url, body }) => url.pathname.endsWith('/foods') ? [] : { foods: body?.dataType?.includes('Branded') ? [] : [plain(1, 'Rice, white, raw', 365)] });
+    const original = globalThis.fetch; t.after(() => { globalThis.fetch = original; }); globalThis.fetch = get;
+    const f = fixture();
+    const recipe = { ...blankRecipe(), id: 'rice', title: '[Sample] Rice', ingredients: [parseIngredient('400 g rice')], steps: ['Cook.'] };
+    f.seed(applyCommand(initialState(), 'recipe.save', recipe, crypto.randomUUID()));
+    assert.equal((await f.send('foods/search', { method: 'POST', body: { query: 'rice' }, token: null })).response.status, 401);
+    assert.equal((await f.send('foods/search', { method: 'POST', body: { query: 'rice' } })).data.foods[0].name, 'Rice, white, raw');
+    assert.equal((await f.send('foods/barcode', { method: 'POST', body: { code: '12' } })).response.status, 400);
+    assert.equal((await f.send('foods/estimate', { method: 'POST', body: { recipeId: 'missing' } })).response.status, 404);
+    const estimate = (await f.send('foods/estimate', { method: 'POST', body: { recipeId: 'rice' } })).data;
+    assert.equal(estimate.lines[0].grams, 400);
+    assert.equal(estimate.updatedAt, f.row.state.recipes[0].updatedAt);
+    assert.equal(f.calls.writes, 0, 'an estimate changes nothing');
+});

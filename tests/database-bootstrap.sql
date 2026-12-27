@@ -17,3 +17,6 @@ insert into auth.users(id,email,email_confirmed_at) values
 ('00000000-0000-4000-8000-000000000005','other-owner@example.test',now()),
 ('00000000-0000-4000-8000-000000000006','expired@example.test',now());
 insert into auth.sessions(id,user_id) select id,id from auth.users;
+-- Supabase gives its API roles access to new public tables and functions by default, so migrations must take it away.
+alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;

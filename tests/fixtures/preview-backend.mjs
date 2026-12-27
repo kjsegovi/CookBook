@@ -3,6 +3,9 @@ import { createServer } from 'node:http';
 import { fixture, householdId } from './backend.mjs';
 import { initialState, blankRecipe, parseIngredient } from '../../supabase/functions/_shared/domain.ts';
 import { applyCommand } from '../../supabase/functions/_shared/commands.ts';
+import { healthLogs, sampleFoodServices } from './health-log.mjs';
+globalThis.fetch=sampleFoodServices();
+const syncHealthLog=healthLogs();
 const f=fixture('owner',['http://127.0.0.1:4173']);
 f.photoBase='http://127.0.0.1:54321/storage/';
 const saveDelay=Math.max(0,Number(process.env.COOKBOOK_TEST_SAVE_DELAY_MS)||0), readDelay=Math.max(0,Number(process.env.COOKBOOK_TEST_READ_DELAY_MS)||0);
@@ -51,6 +54,7 @@ const server=createServer(async(req,res)=>{
         if(name==='read_cookbook'&&readDelay)await new Promise(resolve=>setTimeout(resolve,readDelay));
         if(name==='set_cookbook_flag'&&saveDelay)await new Promise(resolve=>setTimeout(resolve,saveDelay));
         if(name==='cookbook_info')data={householdId,revision:f.row.revision};
+        else if(name==='sync_health_log'){const result=syncHealthLog(account,input);data=result.error??result.data;status=result.error?400:200;}
         else if(['read_cookbook','set_cookbook_flag'].includes(name)){
             const result=await f.admin.rpc(name,input);data=result.error??result.data;status=result.error?result.status??400:200;
         }else{status=404;data={code:'PGRST202',message:'Not found'};}
