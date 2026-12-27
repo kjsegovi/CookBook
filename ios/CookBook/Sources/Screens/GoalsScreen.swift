@@ -14,17 +14,25 @@ struct GoalsScreen: View {
     @State private var steps: Double?
     @State private var showsWeight = true
     @State private var isAskingToSignOut = false
+    @State private var isAsking = false
+    /// Goals edited on their own page. The fields here are put on top when saving.
+    @State private var more = Goals()
+    @State private var hasLoaded = false
     private let units = Units()
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
+                    Button(kitchen.planner.saved.quiz == nil ? "Work out my goals" : "Work out my goals again", systemImage: "list.bullet.clipboard") { isAsking = true }
+                } footer: { Text("A few questions set your calories, macros, vitamins and minerals, and how your meals are planned.") }
+                Section {
                     NumberField("Calories", value: $calories)
                     if calories != nil { NumberField("Up to (optional)", value: $caloriesAtMost) }
                     NumberField("Protein", value: $protein, unit: "g")
                     NumberField("Carbs", value: $carbs, unit: "g")
                     NumberField("Fat", value: $fat, unit: "g")
+                    NavigationLink("Vitamins, minerals and more") { MoreGoalsForm(goals: $more) }
                     NumberField("Water", value: $water, unit: units.volumeName)
                     NumberField("Steps", value: $steps)
                     if showsWeight { NumberField("Weight", value: $weight, unit: units.weightName) }
@@ -56,7 +64,7 @@ struct GoalsScreen: View {
                     Link("USDA FoodData Central", destination: URL(string: "https://fdc.nal.usda.gov/")!)
                     Link("Open Food Facts", destination: URL(string: "https://world.openfoodfacts.org/")!)
                 } header: { Text("Where food facts come from") } footer: {
-                    Text("A lookup sends only the words or barcode you’re looking for. If you ask Claude about a food, it gets your description and nothing else. Open Food Facts data is available under the Open Database License.")
+                    Text("A lookup sends only the words or barcode you’re looking for. If you ask Claude about a food, it gets your description and nothing else. When you ask Claude for new recipes, it gets what the meal should hold, foods you leave out, what you type and a few recipe titles you like. Open Food Facts data is available under the Open Database License.")
                 }
                 Section { Link("Privacy", destination: Backend.website.appending(path: "privacy.html")) }
                 Section {
@@ -73,7 +81,8 @@ struct GoalsScreen: View {
             }
             .confirmsSignOut($isAskingToSignOut)
         }
-        .onAppear(perform: load)
+        .sheet(isPresented: $isAsking, onDismiss: load) { QuizScreen() }
+        .onAppear { if !hasLoaded { load() } }
         .onChange(of: remindsWater) { _, on in
             guard on != WaterReminder.isOn else { return }
             Task { remindsWater = await WaterReminder.turn(on: on, log: kitchen.diary.log) }
@@ -82,6 +91,7 @@ struct GoalsScreen: View {
 
     private func load() {
         let goals = kitchen.diary.log.goals.values
+        (more, hasLoaded) = (goals, true)
         (calories, protein, carbs, fat) = (goals[.calories], goals[.protein], goals[.carbs], goals[.fat])
         caloriesAtMost = goals.caloriesAtMost
         water = goals.waterMilliliters.map { units.volume($0).rounded() }
@@ -96,12 +106,36 @@ struct GoalsScreen: View {
         goals[.protein] = protein
         goals[.carbs] = carbs
         goals[.fat] = fat
+        for nutrient in MoreGoalsForm.all { goals[nutrient] = more[nutrient] }
         goals.waterMilliliters = water.map(units.milliliters)
         goals.weightKilograms = weight.map(units.kilograms)
         goals.hidesWeight = !showsWeight
         goals.steps = steps
         kitchen.diary.save(goals)
         dismiss()
+    }
+}
+
+/// The goals few people change by hand.
+struct MoreGoalsForm: View {
+    @Binding var goals: Goals
+    static let limits: [Nutrient] = [.saturatedFat, .sodium]
+    static let all = [.fiber] + limits + Nutrient.vitaminsAndMinerals
+
+    var body: some View {
+        Form {
+            Section { field(.fiber); ForEach(Nutrient.vitaminsAndMinerals, content: field) } header: { Text("Reach each day") } footer: {
+                Text("Many packages and recipes don’t list every vitamin, so a day can look lower than it was. Averages over a week tell you more.")
+            }
+            Section("Stay under") { ForEach(Self.limits, content: field) }
+        }
+        .scrollContentBackground(.hidden)
+        .background(.paper)
+        .navigationTitle("Vitamins, minerals and more")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+    private func field(_ nutrient: Nutrient) -> some View {
+        NumberField(nutrient.name, value: Binding(get: { goals[nutrient] }, set: { goals[nutrient] = $0 }), unit: nutrient.unit)
     }
 }
 

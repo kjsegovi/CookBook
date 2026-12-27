@@ -60,8 +60,10 @@ extension Kitchen {
     }
     /// Tonight's planned dinner, until this person has logged it.
     var tonight: Recipe? { plannedDinner(on: .today).flatMap { library.byID[$0.recipeId] } }
-    func plannedDinner(on day: Day) -> PlannedMeal? {
+    func plannedDinner(on day: Day) -> PlannedMeal? { planned(.dinner, on: day) }
+    /// A meal on the shared plan, until this person has logged it.
+    func planned(_ meal: Meal, on day: Day) -> PlannedMeal? {
         let eaten = Set(diary.entries(on: day).compactMap(\.food?.recipeID))
-        return library.plan.first { $0.date == day.text && $0.slot == "Dinner" && !eaten.contains($0.recipeId) && library.byID[$0.recipeId] != nil }
+        return library.plan.first { $0.date == day.text && $0.slot == meal.name && !eaten.contains($0.recipeId) && library.byID[$0.recipeId] != nil }
     }
 }

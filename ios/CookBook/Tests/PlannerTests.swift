@@ -79,24 +79,24 @@ struct WeekPlanTests {
         var week = try week()
         let soup = try #require(week.swaps(for: week.dinners[0]).first)
         #expect(week.swaps(for: week.dinners[0]).map(\.recipeId) == ["soup"], "what's already in the week isn't offered")
-        week.swap(week.dinners[0].date, to: soup, recipeServings: 6)
+        week.swap(week.dinners[0].id, to: soup, recipeServings: 6)
         #expect(week.dinners.map(\.choice.recipeId) == ["soup", "chili", "soup"] && week.dinners[0].cookServings == 6)
         #expect(week.swaps(for: week.dinners[0]).map(\.recipeId) == ["stew"], "the first pick can come back")
     }
     @Test func aSmallRecipeLeavesNoLeftovers() throws {
         var week = try week()
-        week.swap(week.dinners[0].date, to: week.dinners[0].swaps[0], recipeServings: 2)
+        week.swap(week.dinners[0].id, to: week.dinners[0].swaps[0], recipeServings: 2)
         #expect(week.dinners.map(\.choice.recipeId) == ["soup", "chili"])
     }
     @Test func swappingLeftoversCooksInstead() throws {
         var week = try week()
-        week.swap(week.dinners[1].date, to: week.dinners[1].swaps[0], recipeServings: 1)
+        week.swap(week.dinners[1].id, to: week.dinners[1].swaps[0], recipeServings: 1)
         let meal = week.meals[1]
         #expect(meal.kind == "cook" && meal.batchId == nil && meal.cookServings == 2 && meal.eatServings == 2)
     }
     @Test func skippingADayDropsItsLeftovers() throws {
         var week = try week()
-        week.skip(week.dinners[0].date)
+        week.skip(week.dinners[0].id)
         #expect(week.dinners.map(\.choice.recipeId) == ["chili"])
     }
     @Test func dinnerCountsTowardWhatIsLeft() {

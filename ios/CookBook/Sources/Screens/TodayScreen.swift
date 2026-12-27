@@ -12,14 +12,16 @@ struct TodayScreen: View {
 
     private enum Sheet: Identifiable, Equatable {
         // Each remembers the day it was opened for, in case midnight passes meanwhile.
-        case add(Meal, Day, AddFoodScreen.Start?), dinner(Recipe, Day), drink(Day), weight(Day), goals, edit(LogEntry)
+        case add(Meal, Day, AddFoodScreen.Start?), planned(Recipe, Meal, Day), drink(Day), weight(Day), goals, quiz, week, edit(LogEntry)
         var id: String {
             switch self {
             case .add(let meal, _, let start): "add-" + meal.rawValue + "\(String(describing: start))"
-            case .dinner(let recipe, _): "dinner-" + recipe.id
+            case .planned(let recipe, let meal, _): meal.rawValue + "-" + recipe.id
             case .drink: "drink"
             case .weight: "weight"
             case .goals: "goals"
+            case .quiz: "quiz"
+            case .week: "week"
             case .edit(let entry): entry.id.uuidString
             }
         }
@@ -33,14 +35,15 @@ struct TodayScreen: View {
                     Label(problem, systemImage: "wifi.slash").font(.callout).foregroundStyle(.muted)
                 }
                 Section {
-                    DaySummary(totals: totals, goals: kitchen.goals(on: day), planned: plannedCalories(totals), setGoal: { sheet = .goals })
+                    DaySummary(totals: totals, goals: kitchen.goals(on: day), planned: plannedCalories(totals), setGoal: { sheet = kitchen.planner.saved.choices == nil ? .quiz : .goals })
                     NavigationLink("Full nutrition") { NutritionScreen(title: day.title, totals: totals) }
                 }
+                if day == .today { WeekReadySection { sheet = .week } }
                 WaterSection(totals: totals, goal: diary.log.goals.values.waterMilliliters, day: day, another: { sheet = .drink(day) }, edit: { sheet = .edit($0) })
                 MovementSection(day: day)
                 ForEach(Meal.allCases) { meal in
-                    if meal == .dinner, let recipe = kitchen.plannedDinner(on: day).flatMap({ kitchen.library.byID[$0.recipeId] }) {
-                        PlannedDinner(recipe: recipe, isToday: day == .today) { sheet = .dinner(recipe, day) }
+                    if let recipe = kitchen.planned(meal, on: day).flatMap({ kitchen.library.byID[$0.recipeId] }) {
+                        PlannedMealSection(title: meal == .dinner && day == .today ? "Tonight" : "Planned \(meal.rawValue)", recipe: recipe) { sheet = .planned(recipe, meal, day) }
                     }
                     MealSection(meal: meal, entries: totals.entries.filter { $0.food?.meal == meal }, add: { sheet = .add(meal, day, nil) }, edit: { sheet = .edit($0) })
                 }
@@ -70,14 +73,16 @@ struct TodayScreen: View {
             .sheet(item: $sheet) { sheet in
                 switch sheet {
                 case .add(let meal, let day, let start): AddFoodScreen(day: day, meal: meal, start: start)
-                case .dinner(let recipe, let day):
+                case .planned(let recipe, let meal, let day):
                     NavigationStack {
-                        LogRecipeScreen(recipe: recipe, day: day, meal: .dinner, done: { self.sheet = nil })
+                        LogRecipeScreen(recipe: recipe, day: day, meal: meal, done: { self.sheet = nil })
                             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { self.sheet = nil } } }
                     }
                 case .drink(let day): DrinkSheet(day: day)
                 case .weight(let day): WeightSheet(day: day)
                 case .goals: GoalsScreen()
+                case .quiz: QuizScreen()
+                case .week: WeekScreen()
                 case .edit(let entry): EntryEditor(entry: entry)
                 }
             }
@@ -105,7 +110,7 @@ struct TodayScreen: View {
         case .photo: sheet = .add(.at(), .today, .photo)
         case .search: sheet = .add(.at(), .today, .search)
         case .dinner: sheet = .add(.dinner, .today, nil)
-        case .tonight: sheet = kitchen.tonight.map { .dinner($0, .today) } ?? .add(.dinner, .today, nil)
+        case .tonight: sheet = kitchen.tonight.map { .planned($0, .dinner, .today) } ?? .add(.dinner, .today, nil)
         }
     }
     /// Someone looking at another day on purpose stays there.
@@ -212,12 +217,12 @@ private struct WaterSection: View {
     }
 }
 
-/// Dinner from the shared plan. Each person logs their own portion.
-private struct PlannedDinner: View {
-    let recipe: Recipe, isToday: Bool
+/// A meal from the shared plan. Each person logs their own portion.
+private struct PlannedMealSection: View {
+    let title: String, recipe: Recipe
     let log: () -> Void
     var body: some View {
-        Section(isToday ? "Tonight" : "Planned dinner") {
+        Section(title) {
             HStack(spacing: 12) {
                 PhotoView(reference: recipe.images.first).frame(width: 52, height: 52).clipShape(.rect(cornerRadius: 10))
                 VStack(alignment: .leading, spacing: 2) {
