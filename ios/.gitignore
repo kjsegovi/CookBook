@@ -4,3 +4,4 @@ build/
 /Local.xcconfig
 Info.plist
 CookBook.entitlements
+/CookBook/Generated/

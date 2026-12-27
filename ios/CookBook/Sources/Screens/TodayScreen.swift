@@ -8,13 +8,15 @@ struct TodayScreen: View {
     /// The day it was when `day` was last checked.
     @State private var lastToday = Day.today
     @State private var sheet: Sheet?
+    @State private var showsMovement = false
 
     private enum Sheet: Identifiable, Equatable {
         // Each remembers the day it was opened for, in case midnight passes meanwhile.
-        case add(Meal, Day), drink(Day), weight(Day), goals, edit(LogEntry)
+        case add(Meal, Day, AddFoodScreen.Start?), dinner(Recipe, Day), drink(Day), weight(Day), goals, edit(LogEntry)
         var id: String {
             switch self {
-            case .add(let meal, _): "add-" + meal.rawValue
+            case .add(let meal, _, let start): "add-" + meal.rawValue + "\(String(describing: start))"
+            case .dinner(let recipe, _): "dinner-" + recipe.id
             case .drink: "drink"
             case .weight: "weight"
             case .goals: "goals"
@@ -37,7 +39,10 @@ struct TodayScreen: View {
                 WaterSection(totals: totals, goal: diary.log.goals.values.waterMilliliters, day: day, another: { sheet = .drink(day) }, edit: { sheet = .edit($0) })
                 MovementSection(day: day)
                 ForEach(Meal.allCases) { meal in
-                    MealSection(meal: meal, entries: totals.entries.filter { $0.food?.meal == meal }, add: { sheet = .add(meal, day) }, edit: { sheet = .edit($0) })
+                    if meal == .dinner, let recipe = kitchen.plannedDinner(on: day).flatMap({ kitchen.library.byID[$0.recipeId] }) {
+                        PlannedDinner(recipe: recipe, isToday: day == .today) { sheet = .dinner(recipe, day) }
+                    }
+                    MealSection(meal: meal, entries: totals.entries.filter { $0.food?.meal == meal }, add: { sheet = .add(meal, day, nil) }, edit: { sheet = .edit($0) })
                 }
                 if !diary.log.goals.values.hidesWeight {
                     Section("Weight") {
@@ -53,17 +58,23 @@ struct TodayScreen: View {
             .background(.paper)
             .navigationTitle(day.title)
             .refreshable { await diary.sync() }
+            .navigationDestination(isPresented: $showsMovement) { MovementScreen(day: .today) }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("Day before", systemImage: "chevron.left") { day = day.adding(-1) } }
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Day after", systemImage: "chevron.right") { day = day.adding(1) }.disabled(day >= .today)
                 }
-                ToolbarItem(placement: .primaryAction) { Button("Add food", systemImage: "plus") { sheet = .add(.at(), day) } }
+                ToolbarItem(placement: .primaryAction) { Button("Add food", systemImage: "plus") { sheet = .add(.at(), day, nil) } }
                 ToolbarItem(placement: .primaryAction) { Button("Goals and privacy", systemImage: "person.crop.circle") { sheet = .goals } }
             }
             .sheet(item: $sheet) { sheet in
                 switch sheet {
-                case .add(let meal, let day): AddFoodScreen(day: day, meal: meal)
+                case .add(let meal, let day, let start): AddFoodScreen(day: day, meal: meal, start: start)
+                case .dinner(let recipe, let day):
+                    NavigationStack {
+                        LogRecipeScreen(recipe: recipe, day: day, meal: .dinner, done: { self.sheet = nil })
+                            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { self.sheet = nil } } }
+                    }
                 case .drink(let day): DrinkSheet(day: day)
                 case .weight(let day): WeightSheet(day: day)
                 case .goals: GoalsScreen()
@@ -76,6 +87,21 @@ struct TodayScreen: View {
             moveToToday()
         }
         .onChange(of: scenePhase) { _, phase in if phase == .active { moveToToday() } }
+        .onChange(of: Wayfinder.shared.place, initial: true) { _, place in if let place { go(to: place) } }
+    }
+    /// Opens what a widget or control asked for.
+    private func go(to place: AppPlace) {
+        Wayfinder.shared.place = nil
+        day = .today
+        showsMovement = place == .movement
+        switch place {
+        case .today, .movement: sheet = nil
+        case .barcode: sheet = .add(.at(), .today, .barcode)
+        case .photo: sheet = .add(.at(), .today, .photo)
+        case .search: sheet = .add(.at(), .today, .search)
+        case .dinner: sheet = .add(.dinner, .today, nil)
+        case .tonight: sheet = kitchen.tonight.map { .dinner($0, .today) } ?? .add(.dinner, .today, nil)
+        }
     }
     /// Someone looking at another day on purpose stays there.
     private func moveToToday() {
@@ -175,6 +201,25 @@ private struct WaterSection: View {
             // Its own style, so a tap on one button doesn't press the whole row.
             .buttonStyle(.borderless)
             .accessibilityLabel("Add \(units.volumeText(glass.milliliters)) of water")
+        }
+    }
+}
+
+/// Dinner from the shared plan. Each person logs their own portion.
+private struct PlannedDinner: View {
+    let recipe: Recipe, isToday: Bool
+    let log: () -> Void
+    var body: some View {
+        Section(isToday ? "Tonight" : "Planned dinner") {
+            HStack(spacing: 12) {
+                PhotoView(reference: recipe.images.first).frame(width: 52, height: 52).clipShape(.rect(cornerRadius: 10))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(recipe.title).font(.headline)
+                    Text(recipe.nutrition?.calories.map { "\(Nutrient.calories.text($0)) calories a serving" } ?? "On your shared plan").font(.footnote).foregroundStyle(.muted)
+                }
+                Spacer(minLength: 8)
+                Button("Log", action: log).buttonStyle(.borderedProminent)
+            }
         }
     }
 }

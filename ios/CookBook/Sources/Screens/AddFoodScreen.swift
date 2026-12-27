@@ -2,10 +2,15 @@ import SwiftUI
 
 /// Finds a food by name, barcode, recipe, or what was logged before.
 struct AddFoodScreen: View {
+    /// The step to begin at, when a widget or control asked for one.
+    enum Start: Equatable { case barcode, photo, search }
     let day: Day
     @State var meal: Meal
+    var start: Start?
     @Environment(Kitchen.self) private var kitchen
     @Environment(\.dismiss) private var dismiss
+    @State private var hasStarted = false
+    @FocusState private var isSearching: Bool
     @State private var text = ""
     @State private var results: [Food]?
     @State private var searching: Task<Void, Never>?
@@ -33,6 +38,7 @@ struct AddFoodScreen: View {
             .navigationTitle(day == .today ? "Add to today" : "Add to \(day.title)")
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Food, brand or recipe")
+            .searchFocused($isSearching)
             .onSubmit(of: .search, search)
             .onChange(of: text) { stopSearching() }
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } } }
@@ -45,6 +51,15 @@ struct AddFoodScreen: View {
                 }
             }
             .fullScreenCover(isPresented: $isScanning) { BarcodeScreen(found: found, cancel: { isScanning = false }) }
+        }
+        .onAppear {
+            guard !hasStarted else { return }
+            hasStarted = true
+            switch start {
+            case .barcode: isScanning = true
+            case .search: isSearching = true
+            case .photo, nil: break
+            }
         }
         .onDisappear { searching?.cancel() }
     }

@@ -47,13 +47,16 @@ struct RecipeSearch: Equatable, Sendable {
 struct RecipeLibrary: Equatable, Sendable {
     let recipes: [Recipe]
     let batches: [CookedBatch]
+    /// The shared week plan, pantry and groceries.
+    let plan: [PlannedMeal], pantry: [PantryItem], shopping: [ShoppingItem]
     let byID: [String: Recipe]
     let searchText: [String: String]
     let cookedIDs: Set<String>
     /// Every category, including the parents of nested ones ("Dinner" for "Dinner / Pasta").
     let categories: [String]
 
-    init(recipes: [Recipe] = [], batches: [CookedBatch] = []) {
+    init(recipes: [Recipe] = [], batches: [CookedBatch] = [], plan: [PlannedMeal] = [], pantry: [PantryItem] = [], shopping: [ShoppingItem] = []) {
+        (self.plan, self.pantry, self.shopping) = (plan, pantry, shopping)
         self.recipes = recipes
         self.batches = batches
         byID = Dictionary(recipes.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })

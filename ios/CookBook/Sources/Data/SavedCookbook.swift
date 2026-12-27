@@ -3,19 +3,58 @@ import Foundation
 /// The copy of the cookbook kept on this phone, at a known server revision.
 struct SavedCookbook: Codable, Equatable, Sendable {
     /// Raise when this app starts keeping more collections, so the next read fetches everything.
-    static let currentFormat = 1
+    static let currentFormat = 2
     var format = currentFormat
     var householdId: String
     var revision: Int
     var recipes: [Recipe]
     var batches: [CookedBatch]
+    var plan: [PlannedMeal] = [], pantry: [PantryItem] = [], shopping: [ShoppingItem] = []
+}
+
+/// A meal on the shared week plan. Finished ones stay, marked done.
+struct PlannedMeal: Codable, Equatable, Identifiable, Sendable {
+    var id: String, date: String, slot: String, kind: String, recipeId: String, batchId: String
+    var cookServings: Double, eatServings: Double, done: Bool, note: String
+}
+struct PantryItem: Codable, Equatable, Identifiable, Sendable { var id: String, name: String, amount: Double?, unit: String }
+struct ShoppingItem: Codable, Equatable, Identifiable, Sendable { var id: String, name: String, amount: Double?, unit: String, group: String, checked: Bool }
+
+// Shared rows may come from an older version, so a missing field never keeps the recipes from opening.
+private extension KeyedDecodingContainer {
+    func get<Value: Decodable>(_ key: Key, _ fallback: Value) -> Value { ((try? decodeIfPresent(Value.self, forKey: key)) ?? nil) ?? fallback }
+}
+extension PlannedMeal {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        date = c.get(.date, ""); slot = c.get(.slot, ""); kind = c.get(.kind, "cook"); recipeId = c.get(.recipeId, ""); batchId = c.get(.batchId, "")
+        cookServings = c.get(.cookServings, 0); eatServings = c.get(.eatServings, 0); done = c.get(.done, false); note = c.get(.note, "")
+    }
+}
+extension PantryItem {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = c.get(.name, ""); amount = c.get(.amount, nil); unit = c.get(.unit, "")
+    }
+}
+extension ShoppingItem {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = c.get(.name, ""); amount = c.get(.amount, nil); unit = c.get(.unit, ""); group = c.get(.group, ""); checked = c.get(.checked, false)
+    }
 }
 
 /// What the server answers to "what changed since revision N?".
 enum CookbookReply: Decodable, Sendable {
     struct Change<Row: Decodable & Sendable>: Decodable, Sendable { var upsert: [Row], remove: [String], order: [String]? }
-    struct State: Decodable, Sendable { var recipes: [Recipe], batches: [CookedBatch] }
-    struct Collections: Decodable, Sendable { var recipes: Change<Recipe>?, batches: Change<CookedBatch>? }
+    struct State: Decodable, Sendable { var recipes: [Recipe], batches: [CookedBatch], plan: [PlannedMeal]?, pantry: [PantryItem]?, shopping: [ShoppingItem]? }
+    struct Collections: Decodable, Sendable {
+        var recipes: Change<Recipe>?, batches: Change<CookedBatch>?
+        var plan: Change<PlannedMeal>?, pantry: Change<PantryItem>?, shopping: Change<ShoppingItem>?
+    }
     struct Patch: Decodable, Sendable { var collections: Collections }
 
     case unchanged
@@ -28,7 +67,8 @@ enum CookbookReply: Decodable, Sendable {
         let household = try c.decode(String.self, forKey: .householdId), revision = try c.decode(Int.self, forKey: .revision)
         if try c.decodeIfPresent(Bool.self, forKey: .unchanged) == true { self = .unchanged }
         else if let state = try c.decodeIfPresent(State.self, forKey: .state) {
-            self = .full(SavedCookbook(householdId: household, revision: revision, recipes: state.recipes, batches: state.batches))
+            self = .full(SavedCookbook(householdId: household, revision: revision, recipes: state.recipes, batches: state.batches,
+                                        plan: state.plan ?? [], pantry: state.pantry ?? [], shopping: state.shopping ?? []))
         } else {
             self = .delta(base: try c.decode(Int.self, forKey: .baseRevision), revision: revision, household: household, try c.decode(Patch.self, forKey: .patch))
         }
@@ -40,8 +80,11 @@ extension SavedCookbook {
     func applying(base: Int, revision: Int, household: String, _ patch: CookbookReply.Patch) -> SavedCookbook? {
         guard base == self.revision, household == householdId,
               let recipes = Self.merge(recipes, patch.collections.recipes),
-              let batches = Self.merge(batches, patch.collections.batches) else { return nil }
-        return SavedCookbook(householdId: householdId, revision: revision, recipes: recipes, batches: batches)
+              let batches = Self.merge(batches, patch.collections.batches),
+              let plan = Self.merge(plan, patch.collections.plan),
+              let pantry = Self.merge(pantry, patch.collections.pantry),
+              let shopping = Self.merge(shopping, patch.collections.shopping) else { return nil }
+        return SavedCookbook(householdId: householdId, revision: revision, recipes: recipes, batches: batches, plan: plan, pantry: pantry, shopping: shopping)
     }
     private static func merge<Row: Identifiable & Decodable & Sendable>(_ rows: [Row], _ change: CookbookReply.Change<Row>?) -> [Row]? where Row.ID == String {
         guard let change else { return rows }

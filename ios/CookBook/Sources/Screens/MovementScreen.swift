@@ -71,7 +71,7 @@ struct MovementScreen: View {
                     }
                 }
                 Button(kitchen.health.isOn(.steps) ? "Apple Health settings" : "Connect Apple Health", systemImage: "heart") { isConnecting = true }
-            } footer: { Text("Steps and workouts come from Apple Health, with your permission. They stay on this phone.") }
+            } footer: { Text("Steps and workouts come from Apple Health, with your permission. They stay on this phone and your watch.") }
 
             Section(day == .today ? "Exercise today" : "Exercise") {
                 ForEach(workouts) { workout in

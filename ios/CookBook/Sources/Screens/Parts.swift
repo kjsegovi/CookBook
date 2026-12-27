@@ -1,10 +1,5 @@
 import SwiftUI
 
-extension Font {
-    /// The website's serif headings, using the iPhone's own serif so text sizes still follow Settings.
-    static func heading(_ style: Font.TextStyle) -> Font { .system(style, design: .serif, weight: .semibold) }
-}
-
 /// A recipe photo, or a quiet placeholder until there is one. Fills whatever space it is given.
 struct PhotoView: View {
     let reference: String?

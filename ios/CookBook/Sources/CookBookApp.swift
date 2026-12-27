@@ -2,17 +2,26 @@ import SwiftUI
 
 @main
 struct CookBookApp: App {
-    @State private var kitchen = Kitchen()
+    @State private var kitchen: Kitchen
     @Environment(\.scenePhase) private var scenePhase
+
+    init() {
+        let kitchen = Kitchen()
+        kitchen.glances.listen()
+        _kitchen = State(initialValue: kitchen)
+    }
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(kitchen)
                 .task { await kitchen.start() }
+                .onOpenURL { Wayfinder.shared.place = AppPlace(url: $0) }
+                .onReceive(NotificationCenter.default.publisher(for: .waitingChanged)) { _ in kitchen.glances.takeWaiting() }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
+                kitchen.glances.takeWaiting()
                 Task { await kitchen.refresh() }
                 Task { await kitchen.diary.sync() }
                 Task { await kitchen.health.refresh() }
@@ -36,11 +45,15 @@ struct RootView: View {
 }
 
 private struct MainTabs: View {
+    private enum Choice { case today, recipes, progress }
+    @State private var choice = Choice.today
     var body: some View {
-        TabView {
-            Tab("Today", systemImage: "sun.max") { TodayScreen() }
-            Tab("Recipes", systemImage: "book") { LibraryScreen() }
-            Tab("Progress", systemImage: "chart.line.uptrend.xyaxis") { ProgressScreen() }
+        TabView(selection: $choice) {
+            Tab("Today", systemImage: "sun.max", value: Choice.today) { TodayScreen() }
+            Tab("Recipes", systemImage: "book", value: Choice.recipes) { LibraryScreen() }
+            Tab("Progress", systemImage: "chart.line.uptrend.xyaxis", value: Choice.progress) { ProgressScreen() }
         }
+        // Widgets lead to Today, which opens the right step from there.
+        .onChange(of: Wayfinder.shared.place, initial: true) { _, place in if place != nil { choice = .today } }
     }
 }

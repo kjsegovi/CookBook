@@ -72,6 +72,17 @@ final class Diary {
     func save(_ details: LogEntry.Details, on day: Day, replacing old: LogEntry? = nil) {
         change { $0.save(LogEntry(id: old?.id ?? UUID(), day: day, details)) }
     }
+    /// Takes in what was added or undone on a widget or the watch.
+    func take(_ waiting: [Waiting]) {
+        change { log in
+            for one in waiting {
+                switch one.change {
+                case .added(let entry): if !log.entries.contains(where: { $0.id == entry.id }) { log.save(entry, at: entry.changedAt) }
+                case .removed(let id): log.remove(id)
+                }
+            }
+        }
+    }
     func remove(_ entry: LogEntry) { change { $0.remove(entry.id) } }
     func save(_ goals: Goals) { change { $0.save(goals) } }
 

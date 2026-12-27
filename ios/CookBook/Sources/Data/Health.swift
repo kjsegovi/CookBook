@@ -93,6 +93,8 @@ final class HealthLink {
     private(set) var problem: String?
     private(set) var hasLooked = false
 
+    /// Something new was read from Apple Health.
+    @ObservationIgnored var whenRead: () -> Void = {}
     @ObservationIgnored private let store: any HealthStore
     @ObservationIgnored private let folder: URL
     @ObservationIgnored private var account: String?
@@ -147,6 +149,7 @@ final class HealthLink {
         if let workouts = new.workouts { self.workouts = workouts }
         if let weights = new.weights { self.weights = weights }
         hasLooked = true
+        whenRead()
     }
     func workouts(on day: Day) -> [HealthWorkout] { workouts.filter { $0.day == day }.sorted { $0.start < $1.start } }
 

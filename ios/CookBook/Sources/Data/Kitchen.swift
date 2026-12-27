@@ -21,6 +21,8 @@ final class Kitchen {
     let diary: Diary
     /// What this iPhone shares with Apple Health. Nothing read from it leaves the phone.
     let health: HealthLink
+    /// The widgets and the watch.
+    @ObservationIgnored let glances: GlanceLink
     @ObservationIgnored let photos: PhotoStore
     @ObservationIgnored private let keeper: SessionKeeper
     @ObservationIgnored let server: CookbookServer
@@ -31,21 +33,28 @@ final class Kitchen {
 
     init(backend: Backend = .current, transport: any Transport = WebTransport(), vault: any SessionVault = KeychainVault(),
          files: CookbookFiles = CookbookFiles(), logs: LogFiles = LogFiles(), photoFolder: URL? = nil,
-         healthStore: any HealthStore = AppleHealth()) {
+         healthStore: any HealthStore = AppleHealth(), glanceBox: GlanceBox = .shared) {
         let keeper = SessionKeeper(backend: backend, transport: transport, vault: vault)
         let server = CookbookServer(backend: backend, transport: transport, keeper: keeper)
         (self.keeper, self.server) = (keeper, server)
         let diary = Diary(server: server, files: logs), health = HealthLink(store: healthStore, folder: logs.folder)
         (self.diary, self.health) = (diary, health)
+        glances = GlanceLink(box: glanceBox)
         photos = photoFolder.map { PhotoStore(server: server, transport: transport, folder: $0) } ?? PhotoStore(server: server, transport: transport)
         self.files = files
-        diary.whenChanged = { [weak diary, weak health] in
+        glances.kitchen = self
+        health.whenRead = { [weak self] in self?.glances.write() }
+        diary.whenChanged = { [weak self, weak diary, weak health] in
             guard let diary else { return }
             health?.send(diary.log)
+            self?.glances.write()
             Task { await WaterReminder.plan(for: diary.log) }
         }
         diary.whenSignedOut = { [weak self] in Task { await self?.refresh() } }
     }
+
+    /// Whose log is open.
+    var account: String? { userID }
 
     func start() async {
         guard phase == .starting else { return }
@@ -77,6 +86,8 @@ final class Kitchen {
         health.open(session.userID)
         if let copy = await Self.load(files, session.userID) { await show(copy) }
         phase = .open
+        glances.takeWaiting()
+        glances.write()
         health.send(diary.log)
         async let log: Void = diary.sync()
         await refresh()
@@ -84,6 +95,7 @@ final class Kitchen {
     }
     private func close(saying message: String?) {
         refreshing?.cancel()
+        glances.clear()
         diary.close()
         health.close()
         (refreshing, userID, saved) = (nil, nil, nil)
@@ -140,10 +152,13 @@ final class Kitchen {
         saved = cookbook
         self.library = library
         hasCookbook = true
+        glances.write()
     }
 
     // File and sorting work stays off the main thread.
     @concurrent private static func load(_ files: CookbookFiles, _ user: String) async -> SavedCookbook? { files.load(user) }
     @concurrent private static func store(_ files: CookbookFiles, _ cookbook: SavedCookbook, _ user: String) async throws { try files.save(cookbook, user) }
-    @concurrent private static func arrange(_ cookbook: SavedCookbook) async -> RecipeLibrary { RecipeLibrary(recipes: cookbook.recipes, batches: cookbook.batches) }
+    @concurrent private static func arrange(_ cookbook: SavedCookbook) async -> RecipeLibrary { 
+        RecipeLibrary(recipes: cookbook.recipes, batches: cookbook.batches, plan: cookbook.plan, pantry: cookbook.pantry, shopping: cookbook.shopping)
+    }
 }
