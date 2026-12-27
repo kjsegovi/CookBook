@@ -124,7 +124,11 @@ final class Kitchen {
     /// Saves a recipe's nutrition for everyone at home, then reads the recipe back.
     func save(_ nutrition: Recipe.Nutrition, recipe id: String, updatedAt: String) async throws {
         try await server.save(nutrition, recipe: id, updatedAt: updatedAt)
-        // A refresh already on its way may have been answered before the save.
+        await catchUp()
+    }
+    /// Reads the cookbook after a change made here.
+    func catchUp() async {
+        // A refresh already on its way may have been answered before the change.
         await refreshing?.value
         await refresh()
     }

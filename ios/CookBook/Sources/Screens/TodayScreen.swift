@@ -33,7 +33,7 @@ struct TodayScreen: View {
                     Label(problem, systemImage: "wifi.slash").font(.callout).foregroundStyle(.muted)
                 }
                 Section {
-                    DaySummary(totals: totals, goals: kitchen.goals(on: day), setGoal: { sheet = .goals })
+                    DaySummary(totals: totals, goals: kitchen.goals(on: day), planned: kitchen.plannedDinner(on: day).flatMap { kitchen.library.byID[$0.recipeId]?.nutrition?.calories }, setGoal: { sheet = .goals })
                     NavigationLink("Full nutrition") { NutritionScreen(title: day.title, totals: totals) }
                 }
                 WaterSection(totals: totals, goal: diary.log.goals.values.waterMilliliters, day: day, another: { sheet = .drink(day) }, edit: { sheet = .edit($0) })
@@ -112,10 +112,12 @@ struct TodayScreen: View {
 
 private struct DaySummary: View {
     let totals: DayTotals, goals: Goals
+    /// Calories in one serving of the planned dinner, until it is logged.
+    let planned: Double?
     let setGoal: () -> Void
     @Environment(\.dynamicTypeSize) private var textSize
 
-    private var left: String? { goals.calorieLeftText(after: totals.amounts[.calories] ?? 0) }
+    private var left: String? { goals.calorieLeftText(after: totals.amounts[.calories] ?? 0, planned: planned) }
     var body: some View {
         let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16)) : AnyLayout(HStackLayout(alignment: .center, spacing: 20))
         layout {

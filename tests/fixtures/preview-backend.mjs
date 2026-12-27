@@ -31,7 +31,8 @@ const server=createServer(async(req,res)=>{
     const headers={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Headers':req.headers['access-control-request-headers']||'authorization,apikey,content-type,x-household-id,x-client-info,x-supabase-api-version,x-region','Access-Control-Allow-Methods':'GET,POST,PUT,OPTIONS','Access-Control-Max-Age':'3600','Content-Type':'application/json'};
     if(!origin)delete headers['Access-Control-Allow-Origin'];
     if(req.method==='OPTIONS'){res.writeHead(204,headers);res.end();return;}
-    const chunks=[];for await(const chunk of req)chunks.push(chunk);const bytes=Buffer.concat(chunks);
+    // An app closed in the middle of a request must not stop the server.
+    const chunks=[];try{for await(const chunk of req)chunks.push(chunk);}catch{return;}const bytes=Buffer.concat(chunks);
     let status=200,data;
     const account=accountFor(req.headers.authorization?.replace(/^Bearer /,''));
     const done=(code,body,extra={})=>{

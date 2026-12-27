@@ -344,7 +344,8 @@ export function applyCommand(original: State, type: string, p: any, operationId:
                 const previous = old.find(x => !x.manual && x.key === item.key && !x.addedToPantry);
                 if (previous) {
                     item.id = previous.id;
-                    item.checked = s.shoppingWeek === week && previous.checked;
+                    // A list made again a few days later still covers what was just bought.
+                    item.checked = previous.checked && !!s.shoppingWeek && Math.abs(Date.parse(week) - Date.parse(s.shoppingWeek)) < 7 * 86400000;
                     item.addedToPantry = previous.addedToPantry;
                     if (previous.override) {
                         item.amount = previous.amount;

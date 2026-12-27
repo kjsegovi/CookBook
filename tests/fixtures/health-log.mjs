@@ -77,6 +77,8 @@ const row = (fdcId, description, kcal, protein, carbs, fat, measures = [], extra
 const foods = [
     row(1, 'Rice, white, raw', 365, 7, 80, 1, [['1 cup', 185]]), row(2, 'Lemons, raw', 29, 1, 9, 0, [['1 fruit', 84]]),
     row(3, 'Eggs, whole, raw', 143, 13, 1, 10, [['1 large', 50]]), row(4, 'Oats, raw', 380, 13, 68, 7, [['1 cup', 81]]),
+    row(5, 'Rice, white, cooked', 130, 2.7, 28, 0.3, [['1 cup', 158]]), row(6, 'Broccoli, cooked, boiled', 35, 2.4, 7.2, 0.4, [['1 cup', 156]]),
+    row(7, 'Eggs, whole, cooked, hard-boiled', 155, 12.6, 1.1, 10.6, [['1 large', 50]]), row(8, 'Chicken, drumstick, with skin, roasted', 191, 23.4, 0, 10.2, [['1 drumstick', 96]]),
     row(900, 'SAMPLE OAT BAR', 400, 10, 60, 12, [], { dataType: 'Branded', brandOwner: 'SAMPLE FOODS', gtinUpc: '012345678905', servingSize: 40, servingSizeUnit: 'g', householdServingFullText: '1 BAR' }),
 ];
 /** Answers food lookups on this computer, so the preview never reaches the real services. */

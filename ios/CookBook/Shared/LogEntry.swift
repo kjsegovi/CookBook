@@ -189,6 +189,14 @@ struct Goals: Codable, Equatable, Sendable {
         if eaten >= goal { return "You’re in your range" }
         return "About \(Nutrient.calories.text(goal - eaten))" + (most > goal ? " to \(Nutrient.calories.text(most - eaten))" : "") + " left"
     }
+    /// The same, after a planned dinner that isn't logged yet: "About 230 left, with dinner planned".
+    func calorieLeftText(after eaten: Double, planned: Double?) -> String? {
+        guard let planned, planned > 0, let goal = self[.calories], eaten < goal else { return calorieLeftText(after: eaten) }
+        let most = max(caloriesAtMost ?? goal, goal), total = eaten + planned
+        if total > most { return (calorieLeftText(after: eaten) ?? "") + ". The planned dinner is a little more" }
+        if total >= goal { return "The planned dinner brings you into your range" }
+        return (calorieLeftText(after: total) ?? "") + ", with dinner planned"
+    }
     var waterMilliliters: Double? { get { self["water"] } set { self["water"] = newValue } }
     var weightKilograms: Double? { get { self["weight"] } set { self["weight"] = newValue } }
     var steps: Double? { get { self["steps"] } set { self["steps"] = newValue } }

@@ -3,7 +3,7 @@ import Foundation
 /// The copy of the cookbook kept on this phone, at a known server revision.
 struct SavedCookbook: Codable, Equatable, Sendable {
     /// Raise when this app starts keeping more collections, so the next read fetches everything.
-    static let currentFormat = 2
+    static let currentFormat = 3
     var format = currentFormat
     var householdId: String
     var revision: Int
@@ -18,7 +18,7 @@ struct PlannedMeal: Codable, Equatable, Identifiable, Sendable {
     var cookServings: Double, eatServings: Double, done: Bool, note: String
 }
 struct PantryItem: Codable, Equatable, Identifiable, Sendable { var id: String, name: String, amount: Double?, unit: String }
-struct ShoppingItem: Codable, Equatable, Identifiable, Sendable { var id: String, name: String, amount: Double?, unit: String, group: String, checked: Bool }
+struct ShoppingItem: Codable, Equatable, Identifiable, Sendable { var id: String, name: String, amount: Double?, unit: String, group: String, checked: Bool, addedToPantry = false }
 
 // Shared rows may come from an older version, so a missing field never keeps the recipes from opening.
 private extension KeyedDecodingContainer {
@@ -43,7 +43,7 @@ extension ShoppingItem {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
-        name = c.get(.name, ""); amount = c.get(.amount, nil); unit = c.get(.unit, ""); group = c.get(.group, ""); checked = c.get(.checked, false)
+        name = c.get(.name, ""); amount = c.get(.amount, nil); unit = c.get(.unit, ""); group = c.get(.group, ""); checked = c.get(.checked, false); addedToPantry = c.get(.addedToPantry, false)
     }
 }
 

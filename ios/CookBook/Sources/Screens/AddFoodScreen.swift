@@ -18,7 +18,7 @@ struct AddFoodScreen: View {
     @State private var open: Destination?
     @State private var isScanning = false
 
-    private enum Destination: Hashable { case food(Food), recipe(String), again(LoggedFood), byHand(String) }
+    private enum Destination: Hashable { case food(Food), recipe(String), again(LoggedFood), byHand(String), photo }
 
     var body: some View {
         NavigationStack {
@@ -26,6 +26,7 @@ struct AddFoodScreen: View {
                 Section {
                     MealPicker(meal: $meal)
                     Button("Scan a barcode", systemImage: "barcode.viewfinder") { isScanning = true }
+                    Button("Photo of your meal", systemImage: "camera") { open = .photo }
                     Button("Add calories yourself", systemImage: "square.and.pencil") { open = .byHand(typed) }
                 }
                 if let problem { Label(problem, systemImage: "exclamationmark.circle").font(.callout).foregroundStyle(.muted) }
@@ -47,6 +48,7 @@ struct AddFoodScreen: View {
                 case .food(let food): FoodAmountScreen(food: food, day: day, meal: meal, done: { dismiss() })
                 case .recipe(let id): if let recipe = kitchen.library.byID[id] { LogRecipeScreen(recipe: recipe, day: day, meal: meal, done: { dismiss() }) }
                 case .again(let food): AgainScreen(food: food, day: day, meal: meal, done: { dismiss() })
+                case .photo: MealPhotoScreen(day: day, meal: meal, server: kitchen.server, done: { dismiss() })
                 case .byHand(let name): TypedFoodScreen(name: name, day: day, meal: meal, done: { dismiss() })
                 }
             }
@@ -58,7 +60,8 @@ struct AddFoodScreen: View {
             switch start {
             case .barcode: isScanning = true
             case .search: isSearching = true
-            case .photo, nil: break
+            case .photo: open = .photo
+            case nil: break
             }
         }
         .onDisappear { searching?.cancel() }

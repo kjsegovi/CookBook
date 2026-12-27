@@ -45,7 +45,7 @@ targets:
         CFBundleDisplayName: HealthyTracking
         NSHealthShareUsageDescription: Shows your steps, workouts and weight beside what you eat. They stay on this phone and your watch.
         NSHealthUpdateUsageDescription: Adds the food, drinks, exercise and weight you log here to Apple Health.
-        NSCameraUsageDescription: Scans the barcode on a food package so you can log it.
+        NSCameraUsageDescription: Scans the barcode on a food package, or takes a picture of your meal, so you can log it. Pictures aren’t saved or sent.
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         AppGroup: group.$(APP_ID)
