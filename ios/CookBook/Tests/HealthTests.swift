@@ -12,6 +12,9 @@ private actor PretendHealth: HealthStore {
     func ask(for kinds: [HealthKind]) { asked += kinds }
     func steps(from first: Day) -> [Day: Double] { [.today: 6480] }
     func workouts(from first: Day) -> [HealthWorkout] { [HealthWorkout(id: UUID(), name: "Run", start: .now, minutes: 32, calories: 300, meters: 5000)] }
+    func details(of workout: HealthWorkout, splitEvery length: Double) -> WorkoutDetails { WorkoutDetails() }
+    func heartRateIsUnasked() -> Bool { false }
+    func askForHeartRate() {}
     func weights(from first: Day) -> [HealthWeight] { [HealthWeight(date: .now, kilograms: 81), HealthWeight(date: Day.today.adding(-1).date, kilograms: 82)] }
     func save(_ entry: LogEntry) throws { if refuses { throw HKError(.errorAuthorizationDenied) }; saved[entry.id] = entry }
     func remove(_ id: UUID) { removals += 1; saved[id] = nil }

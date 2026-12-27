@@ -41,6 +41,40 @@ struct AppleHealth: HealthStore {
                                  calories: workout.statistics(for: HKQuantityType(.activeEnergyBurned))?.sumQuantity()?.doubleValue(for: .kilocalorie()), meters: distance)
         }
     }
+    func details(of workout: HealthWorkout, splitEvery length: Double) async throws -> WorkoutDetails {
+        let find = HKSampleQueryDescriptor(predicates: [.workout(HKQuery.predicateForObject(with: workout.id))], sortDescriptors: [], limit: 1)
+        guard let saved = try await find.result(for: store).first else { return WorkoutDetails() }
+        let beats = try await beats(from: saved.startDate, to: saved.endDate), rate = HKUnit.count().unitDivided(by: .minute())
+        let heart = saved.statistics(for: HKQuantityType(.heartRate)), elapsed = saved.endDate.timeIntervalSince(saved.startDate)
+        var details = WorkoutDetails(elapsedMinutes: elapsed / 60, averageHeartRate: heart?.averageQuantity()?.doubleValue(for: rate) ?? WorkoutDetails.average(beats),
+                                     maxHeartRate: heart?.maximumQuantity()?.doubleValue(for: rate) ?? beats.map(\.rate).max())
+        guard saved.workoutActivityType == .running, let total = workout.meters else { return details }
+        let pieces = HKQuantitySeriesSampleQueryDescriptor(predicate: .quantitySample(type: HKQuantityType(.distanceWalkingRunning), predicate: HKQuery.predicateForObjects(from: saved)), options: .orderByQuantitySampleStartDate)
+        var stretches: [WorkoutDetails.Stretch] = []
+        for try await piece in pieces.results(for: store) { stretches.append(.init(time: piece.dateInterval, meters: piece.quantity.doubleValue(for: .meter()))) }
+        let pauses = WorkoutDetails.pauses(manual: Self.pauses(in: saved, .pause, .resume), automatic: Self.pauses(in: saved, .motionPaused, .motionResumed), elapsed: elapsed, active: saved.duration)
+        details.splits = WorkoutDetails.splits(from: saved.startDate, stretches: stretches, total: total, beats: beats, pauses: pauses, every: length)
+        return details
+    }
+    /// Empty when heart rate was refused, which Apple doesn't tell, or never asked for.
+    private func beats(from start: Date, to end: Date) async throws -> [WorkoutDetails.Beat] {
+        let query = HKQuantitySeriesSampleQueryDescriptor(predicate: .quantitySample(type: HKQuantityType(.heartRate), predicate: HKQuery.predicateForSamples(withStart: start, end: end)), options: .orderByQuantitySampleStartDate)
+        var beats: [WorkoutDetails.Beat] = []
+        do { for try await beat in query.results(for: store) { beats.append(.init(date: beat.dateInterval.start, rate: beat.quantity.doubleValue(for: .count().unitDivided(by: .minute())))) } }
+        catch let error as HKError where error.code == .errorAuthorizationNotDetermined { return [] }
+        return beats
+    }
+    private static func pauses(in workout: HKWorkout, _ stop: HKWorkoutEventType, _ go: HKWorkoutEventType) -> [DateInterval] {
+        var pauses: [DateInterval] = [], since: Date?
+        for event in (workout.workoutEvents ?? []).sorted(by: { $0.dateInterval.start < $1.dateInterval.start }) {
+            if event.type == stop { since = since ?? event.dateInterval.start }
+            else if event.type == go, let start = since { pauses.append(DateInterval(start: start, end: event.dateInterval.start)); since = nil }
+        }
+        if let since, since < workout.endDate { pauses.append(DateInterval(start: since, end: workout.endDate)) }
+        return pauses
+    }
+    func heartRateIsUnasked() async -> Bool { (try? await store.statusForAuthorizationRequest(toShare: [], read: [HKQuantityType(.heartRate)])) == .shouldRequest }
+    func askForHeartRate() async throws { try await store.requestAuthorization(toShare: [], read: [HKQuantityType(.heartRate)]) }
     func weights(from first: Day) async throws -> [HealthWeight] {
         let query = HKSampleQueryDescriptor(predicates: [.quantitySample(type: HKQuantityType(.bodyMass), predicate: others(from: first))], sortDescriptors: [SortDescriptor(\.startDate)])
         return try await query.result(for: store).map { HealthWeight(date: $0.startDate, kilograms: $0.quantity.doubleValue(for: .gramUnit(with: .kilo))) }

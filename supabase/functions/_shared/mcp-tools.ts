@@ -46,8 +46,8 @@ export const extraTools = [
     remove('remove_shopping_item', 'Take something off the shopping list.', { id }, ['id']),
     // The person's own log
     { ...read('search_foods', 'Look up a food’s nutrition in USDA FoodData Central by name, or a package by its barcode (USDA and Open Food Facts). Amounts are per 100 g or 100 ml. Returns food ids for log_food.', object({ query: text(100, 2), barcode: text(20, 6) })), annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true } },
-    read('get_food_log', 'Read food, drinks, water, exercise and weight for one day or a range of up to 31 days, with each day’s totals and the person’s goals. Steps and workouts from Apple Health are included only if they chose to share those too.' + PRIVATE, object({ from: day, to: day }, ['from'])),
-    read('get_progress', 'Read daily totals, averages and weight over up to a year, with the goals.' + PRIVATE, object({ from: day, to: day }, ['from', 'to'])),
+    read('get_food_log', 'Read food, drinks, water, exercise and weight for one day or a range of up to 31 days, with each day’s totals and the person’s goals. Steps and workouts from Apple Health are included only if they chose to share those too. Each of those workouts can have its start, minutes without pauses (elapsedMinutes with them), distanceMeters, average and highest heart rate, and for a run its splits in order: the seconds and average heart rate of each splitUnit. A last split with meters is shorter than the others. Anything missing wasn’t recorded or shared.' + PRIVATE, object({ from: day, to: day }, ['from'])),
+    read('get_progress', 'Read daily totals, averages and weight over up to a year, with the goals. Workouts from Apple Health come without splits; get_food_log has those.' + PRIVATE, object({ from: day, to: day }, ['from', 'to'])),
     write('log_food', 'Add food to the log. Best: a foodId from search_foods with grams (or ml), or with a portion label and count. Or a saved recipeId with servings. Or a name with amounts you estimated; say so to the person.' + PRIVATE, { day, meal, foodId: id, grams: some, portion: text(80), count: some, recipeId: id, servings: some, name: text(200), amounts, loggedAt: when }, ['day', 'meal']),
     write('log_drink', 'Add water or another drink.' + PRIVATE, { day, name: text(200), amount: some, unit: { type: 'string', enum: ['ml', 'fl oz', 'cup'] }, countsAsWater: { type: 'boolean', description: 'Counts toward the water goal. Normally false for alcohol.' }, amounts, loggedAt: when }, ['day', 'amount', 'unit']),
     write('log_exercise', 'Add exercise. Leave calories out when nobody knows. It never changes the food goal by itself.' + PRIVATE, { day, name: text(200), minutes: some, calories: some, effort: { type: 'string', enum: ['easy', 'medium', 'hard'] }, loggedAt: when }, ['day', 'name', 'minutes']),
@@ -91,7 +91,7 @@ function daysOf(log: HealthLog, withEntries: boolean) {
         if (entry.kind === 'exercise') at.exerciseMinutes = tidy(at.exerciseMinutes + entry.data.minutes);
         if (entry.kind === 'weight') at.weightKilograms = entry.data.kilograms;
     }
-    for (const moved of log.movement) { const at = on(moved.day); if (moved.steps !== null) at.steps = moved.steps; if (moved.workouts.length) at.appleHealthWorkouts = moved.workouts; }
+    for (const moved of log.movement) { const at = on(moved.day); if (moved.steps !== null) at.steps = moved.steps; if (moved.workouts.length) at.appleHealthWorkouts = withEntries ? moved.workouts : moved.workouts.map(({ splits, splitUnit, ...workout }) => workout); }
     return [...days.values()].sort((a, b) => a.day.localeCompare(b.day));
 }
 

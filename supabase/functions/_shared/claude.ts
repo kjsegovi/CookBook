@@ -6,7 +6,9 @@ import type { householdStore } from './store.ts';
 // One person's private log as Claude may use it, and the list of what Claude
 // changed. The database decides every time whether that person allowed it.
 export type LogRow = { id: string; kind: 'food' | 'drink' | 'weight' | 'exercise'; day: string; data: any };
-export type Movement = { day: string; steps: number | null; workouts: { name: string; minutes: number; calories?: number }[] };
+/** As the iPhone copied it. Copies from before December 27, 2026 have only a name, minutes and calories. */
+export type Workout = { name: string; minutes: number; calories?: number; start?: string; elapsedMinutes?: number; distanceMeters?: number; averageHeartRate?: number; maxHeartRate?: number; splitUnit?: 'mile' | 'kilometer'; splits?: { seconds: number; averageHeartRate?: number; meters?: number }[] };
+export type Movement = { day: string; steps: number | null; workouts: Workout[] };
 export type HealthLog = { goals: Record<string, number>; movementShared: boolean; entries: LogRow[]; movement: Movement[] };
 export type Change = { id: string; area: 'home' | 'health'; summary: string; at: string; undone: boolean; mine: boolean };
 export type LogChange = { id: string; kind: LogRow['kind']; day: string; data?: unknown; deleted?: true };

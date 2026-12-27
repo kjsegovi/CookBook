@@ -58,6 +58,11 @@ protocol HealthStore: Sendable {
     /// What other apps saved. Anything this app saved is left out, so it never counts twice.
     func workouts(from first: Day) async throws -> [HealthWorkout]
     func weights(from first: Day) async throws -> [HealthWeight]
+    /// Heart rate and splits, for a workout shared with Claude. `length` is one split in meters.
+    func details(of workout: HealthWorkout, splitEvery length: Double) async throws -> WorkoutDetails
+    /// True while Apple hasn't asked this person about heart rate yet.
+    func heartRateIsUnasked() async -> Bool
+    func askForHeartRate() async throws
     func save(_ entry: LogEntry) async throws
     func remove(_ id: UUID) async throws
 }
@@ -154,6 +159,13 @@ final class HealthLink {
         hasLooked = true
         whenRead()
     }
+    func details(of workout: HealthWorkout, splitEvery length: Double) async throws -> WorkoutDetails { try await store.details(of: workout, splitEvery: length) }
+    /// Heart rate is only for Claude, so it is asked for apart from the kinds above.
+    func heartRateIsUnasked() async -> Bool {
+        guard store.isAvailable, isOn(.workouts) else { return false }
+        return await store.heartRateIsUnasked()
+    }
+    func askForHeartRate() async { try? await store.askForHeartRate() }
     func workouts(on day: Day) -> [HealthWorkout] { workouts.filter { $0.day == day }.sorted { $0.start < $1.start } }
 
     // Going out --------------------------------------------------------------
