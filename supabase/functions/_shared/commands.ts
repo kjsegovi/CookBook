@@ -227,19 +227,31 @@ export function applyCommand(original: State, type: string, p: any, operationId:
             break;
         }
         case 'plan.week': {
-            // Several dinners at once, saved whole or not at all. A leftover names the
-            // batch it comes from, or the date of a dinner cooked earlier in this list.
+            // Several meals at once, saved whole or not at all. A leftover names the batch it
+            // comes from, or the date of a meal in the same slot cooked earlier in this list.
             if (!Array.isArray(p.meals) || !p.meals.length || p.meals.length > 42) throw new DomainError('Choose at least one meal.');
             let next = s; const cooked = new Map<string, string>(), base = operationId.slice(0, 80);
             const meals = [...p.meals].sort((a, b) => Number(a?.kind === 'leftover') - Number(b?.kind === 'leftover'));
             for (const [index, meal] of meals.entries()) {
-                const batchId = meal?.leftoverOf ? cooked.get(clean(meal.leftoverOf, 10)) : meal?.batchId;
-                if (meal?.leftoverOf && !batchId) throw new DomainError('Choose the dinner these leftovers come from.');
+                const batchId = meal?.leftoverOf ? cooked.get(clean(meal.leftoverOf, 10) + (meal.slot ?? 'Dinner')) : meal?.batchId;
+                if (meal?.leftoverOf && !batchId) throw new DomainError('Choose the meal these leftovers come from.');
                 const id = `${base}-m${index.toString(36)}`;
                 next = applyCommand(next, 'plan.save', { ...meal, id, batchId, __expected: undefined }, id, at);
-                if (meal.kind !== 'leftover' && !cooked.has(meal.date)) cooked.set(meal.date, id);
+                const day = meal.date + (meal.slot ?? 'Dinner');
+                if (meal.kind !== 'leftover' && !cooked.has(day)) cooked.set(day, id);
             }
             s.plan = next.plan;
+            break;
+        }
+        case 'plan.change': {
+            // Cook something else on a planned day. Leftovers that were to come from the
+            // first choice go with it, because that food won't be cooked.
+            const entry = s.plan.find(x => x.id === p.id), recipe = recipeById(clean(p.recipeId, 100));
+            if (!entry) throw new DomainError('This meal was removed. Refresh and choose another.', 404);
+            if (entry.done) throw new DomainError('A completed meal cannot be changed.');
+            if (entry.kind === 'cook') s.plan = s.plan.filter(x => x.batchId !== entry.id || x.done);
+            Object.assign(entry, { kind: 'cook', recipeId: recipe.id, batchId: '', cookServings: Math.max(entry.eatServings, recipe.servings) });
+            delete entry.auto;
             break;
         }
         // Only the server runs this, with a record it kept itself.

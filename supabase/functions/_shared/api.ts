@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { DomainError } from './domain.ts';
+import { clean, DomainError, parseIngredient } from './domain.ts';
 import { body, failure, json } from './http.ts';
 import { householdStore } from './store.ts';
 import { readBackup } from './backup.ts';
@@ -145,6 +145,20 @@ export function createHandler(admin: SupabaseClient, allowedOrigins: string[], r
                 // The app sends the goals it already has; they are used once and not kept.
                 const input = await body(request, 20000), { suggestWeek } = await import('./planner.ts');
                 return respond(json(suggestWeek((await store.snapshot()).state, input)));
+            }
+            // New recipes. Nothing here is saved: a pick is opened with import, looked over and then saved.
+            if (path === 'planner/discover' && request.method === 'POST') {
+                const { findRecipes } = await import('./new-recipes.ts');
+                return respond(json(await findRecipes((await store.snapshot()).state, await body(request, 20000), { key: options.claudeKey })));
+            }
+            if (path === 'recipes/read' && request.method === 'POST') {
+                const { readRecipe } = await import('./new-recipes.ts');
+                return respond(json(await readRecipe((await body(request, 400000)).text, { key: options.claudeKey })));
+            }
+            if (path === 'recipes/parse' && request.method === 'POST') {
+                const { lines } = await body(request, 300000);
+                if (!Array.isArray(lines) || lines.length > 200) throw new DomainError('Enter up to 200 ingredients.');
+                return respond(json({ ingredients: lines.map(line => clean(line, 1000)).filter(Boolean).map(parseIngredient) }));
             }
             if (path === 'mcp' && request.method === 'POST') {
                 return respond(await handleMcp(request, store, {

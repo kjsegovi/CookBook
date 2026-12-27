@@ -20,6 +20,25 @@ for(let index=0;index<54;index++){
 state=applyCommand(state,'pantry.save',{name:'rice',amount:300,unit:'g'},crypto.randomUUID());
 state=applyCommand(state,'shopping.save',{name:'[Sample] Rice',amount:200,unit:'g',group:'Ingredients'},crypto.randomUUID());
 state=applyCommand(state,'shopping.save',{name:'[Sample] Lemons',amount:2,unit:'',group:'Produce'},crypto.randomUUID());
+// COOKBOOK_FIXTURE_MEALS=1 adds varied dishes with calories, for looking at the meal planner.
+if(process.env.COOKBOOK_FIXTURE_MEALS)for(const [title,category,servings,calories,protein,carbs,fat,fiber,sodium,lines,favorite,cooked] of [
+    ['Chicken tikka bowls','Entrées',4,640,48,62,20,8,780,['600 g chicken breast','300 g rice','200 g yogurt'],true,true],
+    ['Turkey chili','Entrées',6,560,42,48,18,14,820,['500 g ground turkey','2 cans kidney beans','1 can tomatoes'],true,true],
+    ['Salmon with green beans','Entrées',2,590,41,28,32,7,460,['2 salmon fillets','250 g green beans'],false,true],
+    ['Mushroom risotto','Entrées',4,620,16,88,20,4,910,['300 g arborio rice','300 g mushrooms','60 g parmesan'],false,false],
+    ['Beef and broccoli','Entrées',2,610,44,52,24,6,1480,['400 g beef sirloin','1 head broccoli','3 tbsp soy sauce'],false,true],
+    ['Lentil curry','Entrées',4,520,24,72,14,18,540,['300 g red lentils','1 can coconut milk'],true,false],
+    ['Shrimp tacos','Entrées',2,480,34,46,18,7,760,['300 g shrimp','6 corn tortillas'],false,false],
+    ['Sheet pan gnocchi','Entrées',2,680,19,92,24,6,980,['500 g gnocchi','200 g cherry tomatoes'],false,false],
+    ['Greek chicken salad','Salads',2,470,40,18,26,6,720,['300 g chicken breast','1 cucumber','100 g feta'],false,true],
+    ['Tomato lentil soup','Soups',4,390,20,52,10,15,610,['250 g red lentils','2 cans tomatoes'],false,false],
+    ['Overnight oats','Breakfast',2,430,21,58,12,9,140,['100 g oats','250 ml milk'],true,true],
+    ['Spinach egg scramble','Breakfast',2,380,27,12,24,3,520,['5 eggs','100 g spinach'],false,true],
+]){
+    const recipe={...blankRecipe(),id:title.toLowerCase().replaceAll(' ','-'),title,servings,favorite,wantToTry:!cooked,categories:[category],category,rating:cooked?4:0,ingredients:lines.map(parseIngredient),steps:['Prepare everything.','Cook until done.'],nutrition:{calories,protein,carbs,fat,fiber,sodium}};
+    state=applyCommand(state,'recipe.save',recipe,crypto.randomUUID());
+    if(cooked){const past=new Date(Date.now()-24*86400000).toISOString();state=applyCommand({...state,settings:{...state.settings,autoLeftovers:false}},'cook',{recipeId:recipe.id,cookServings:servings,eatServings:servings,usage:[]},crypto.randomUUID(),past);}
+}
 f.seed(state);
 const userFor=id=>({id,aud:'authenticated',role:'authenticated',email:id==='user'?'qa@example.test':'qa2@example.test',email_confirmed_at:new Date().toISOString(),app_metadata:{provider:'email',providers:['email']},user_metadata:{display_name:id==='user'?'Local QA':'Second account'},created_at:new Date().toISOString()});
 const jwtFor=id=>Buffer.from(JSON.stringify({alg:'HS256',typ:'JWT'})).toString('base64url')+'.'+Buffer.from(JSON.stringify({sub:id,exp:Math.floor(Date.now()/1000)+3600,role:'authenticated',aud:'authenticated'})).toString('base64url')+'.local-test-signature';

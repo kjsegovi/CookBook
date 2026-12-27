@@ -93,11 +93,37 @@ async function describedSample(text) {
     ];
     return Response.json({ stop_reason: 'end_turn', content: [{ type: 'web_search_tool_result', content: [page] }, { type: 'text', text: JSON.stringify({ foods }) }] });
 }
+/** Made-up recipe pages and one video, so finding and importing recipes works without the internet. */
+const samplePages = [
+    { url: 'https://www.example.com/lemon-chicken-orzo', title: 'Lemon chicken with orzo', why: 'High in protein, and one pan.', calories: 610, protein: 46, minutes: 40, ingredients: ['500 g chicken thighs', '250 g orzo', '1 lemon', '2 tbsp olive oil', '500 ml chicken stock', '100 g spinach'], steps: ['Brown the chicken in the oil.', 'Stir in the orzo and stock, then simmer for 12 minutes.', 'Add the spinach and lemon juice.'] },
+    { url: 'https://example.org/black-bean-tacos', title: 'Smoky black bean tacos', why: 'Quick, with plenty of fiber.', calories: 540, protein: 21, minutes: 25, ingredients: ['2 cans black beans', '8 corn tortillas', '1 avocado', '1 tsp smoked paprika'], steps: ['Warm the beans with the paprika.', 'Fill the tortillas and top with avocado.'] },
+    { url: 'https://www.youtube.com/watch?v=sample00001', title: 'Weeknight salmon rice bowls', why: 'Like your rice bowls, with fish.', calories: null, protein: null, minutes: 30 },
+];
+const VIDEO = 'Weeknight salmon rice bowls. You need 2 salmon fillets, 200 g rice, 1 cucumber, 2 tbsp soy sauce and some sesame seeds. Cook the rice. Roast the salmon for 12 minutes, slice the cucumber, then build the bowls.';
+async function claudeSample(request) {
+    if (request.system.startsWith('You find recipes')) {
+        await new Promise(resolve => setTimeout(resolve, 1500));
+        const ideas = samplePages.map(({ title, url, why, calories, protein, minutes }) => ({ title, url, why, calories, protein, minutes }));
+        return Response.json({ stop_reason: 'end_turn', content: [{ type: 'web_search_tool_result', content: samplePages.map(({ url, title }) => ({ type: 'web_search_result', url, title })) }, { type: 'text', text: JSON.stringify({ ideas }) }] });
+    }
+    if (request.system.startsWith('You turn the description')) return Response.json({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ title: 'Weeknight salmon rice bowls', servings: 2, prepMinutes: 10, cookMinutes: 20, ingredients: ['2 salmon fillets', '200 g rice', '1 cucumber', '2 tbsp soy sauce', 'sesame seeds'], steps: ['Cook the rice.', 'Roast the salmon for 12 minutes.', 'Slice the cucumber and build the bowls.'], missing: ['No amount for the sesame seeds'] }) }] });
+    return describedSample(request.messages[0].content);
+}
+function samplePage(url) {
+    if (url.hostname === 'cloudflare-dns.com') return Response.json({ Answer: [{ type: 1, data: '93.184.215.14' }] });
+    if (url.pathname === '/oembed') return Response.json({ title: 'Weeknight salmon rice bowls', author_name: 'Sample Kitchen' });
+    const page = samplePages.find(page => page.url === url.href);
+    if (!page) return null;
+    if (!page.ingredients) return new Response(`<script>{"shortDescription":${JSON.stringify(VIDEO)}}</script>`, { headers: { 'content-type': 'text/html' } });
+    const recipe = { '@context': 'https://schema.org', '@type': 'Recipe', name: page.title, recipeYield: '4', totalTime: `PT${page.minutes}M`, recipeIngredient: page.ingredients, recipeInstructions: page.steps, nutrition: { '@type': 'NutritionInformation', calories: page.calories + ' kcal', proteinContent: page.protein + ' g' } };
+    return new Response(`<html><head><title>${page.title}</title><script type="application/ld+json">${JSON.stringify(recipe)}</script></head></html>`, { headers: { 'content-type': 'text/html' } });
+}
 export function sampleFoodServices(real = globalThis.fetch) {
     return async (input, init = {}) => {
         const url = new URL(input instanceof Request ? input.url : String(input));
         if (url.hostname === 'world.openfoodfacts.org') return new Response('{"status":0}', { status: 404 });
-        if (url.hostname === 'api.anthropic.com') return describedSample(JSON.parse(init.body).messages[0].content);
+        if (url.hostname === 'api.anthropic.com') return claudeSample(JSON.parse(init.body));
+        const page = samplePage(url); if (page) return page;
         if (url.hostname !== 'api.nal.usda.gov') return real(input, init);
         const body = JSON.parse(init.body);
         if (url.pathname.endsWith('/foods')) return Response.json(foods.filter(f => body.fdcIds.includes(f.fdcId)));
