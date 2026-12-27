@@ -20,7 +20,7 @@ Create a Supabase project in your own account. Keep its database password and se
 ```sh
 npx supabase login
 npx supabase link --project-ref YOUR_PROJECT_REF
-npx supabase db push
+npx supabase db push --remote
 npx supabase secrets set ALLOWED_ORIGINS=https://YOUR_USERNAME.github.io,http://localhost:5173,http://127.0.0.1:5173
 npx supabase functions deploy cookbook
 ```
@@ -154,7 +154,7 @@ The home page shows up to eight suggestions above **Recently added**. Picks from
 Picks from outside the library (YouTube, recipe-site feeds, and links a connected assistant adds) need the database migration and the updated function:
 
 ```sh
-npx supabase db push                  # applies 20261207000000_recommendations.sql
+npx supabase db push --remote         # applies 20261207000000_recommendations.sql
 npx supabase functions deploy cookbook
 ```
 
@@ -193,6 +193,26 @@ The secret must be at least 32 characters; without `RECOMMENDATIONS_CRON_SECRET`
 
 ## Release order for rebase sync
 
-`supabase/migrations/20261121000000_rebase_sync.sql` stops saves failing when anything else in the cookbook changed. Deploy in this order: `npx supabase db push`, then `npx supabase functions deploy cookbook`, then the website. Function signatures are unchanged, so tabs that are already open keep working during the rollout.
+`supabase/migrations/20261121000000_rebase_sync.sql` stops saves failing when anything else in the cookbook changed. Deploy in this order: `npx supabase db push --remote`, then `npx supabase functions deploy cookbook`, then the website. Function signatures are unchanged, so tabs that are already open keep working during the rollout.
+
+## Health log and food search (HealthyTracking on iPhone)
+
+The iPhone app is called HealthyTracking. It opens the same shared cookbook and adds a log of food, drinks, weight and goals that belongs to each login alone. The website keeps its name and doesn't show the log.
+
+Deploy in this order, so nothing asks for something that isn't there yet:
+
+```sh
+npx supabase db push --remote         # applies the health log and later migrations
+npx supabase secrets set USDA_API_KEY=YOUR_KEY
+npx supabase functions deploy cookbook
+```
+
+Then install the app. Only new tables and one new function are added; the cookbook's own tables aren't touched, and older apps and open tabs keep working.
+
+- **Who can read a log:** only the person who wrote it. The tables have no grants for any API role, the Edge Function's service role included. `sync_health_log` takes the account from the signed-in session, never from its input. Deleting a login deletes its log. Someone with direct access to the database as its owner can still read it.
+- **USDA key:** get a free one at <https://api.data.gov/signup/>. It allows 1,000 lookups an hour. Without it, food search uses USDA's trial key, which can stop after as few as 10 lookups a day.
+- **Open Food Facts** needs no key. It asks apps to name a contact; to give one, set `FOOD_DATA_CONTACT`. It is sent with every barcode lookup, so leave it unset if you'd rather not share one.
+- **What a lookup sends:** the words or the barcode being looked up, from the server. Never who asked, or anything from the log.
+- **Recipe calories** are a first guess from the ingredients. Nothing is saved until someone checks it and presses **Save to the recipe**, and then everyone at home sees it.
 
 For verification commands, see the [project README](README.md#validation).

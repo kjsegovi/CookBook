@@ -7,4 +7,6 @@ const admin = createClient(url, key, { auth: { persistSession: false, autoRefres
 const origins = (Deno.env.get('ALLOWED_ORIGINS') ?? '').split(',').map(s => s.trim()).filter(Boolean);
 // Optional: YOUTUBE_API_KEY enables YouTube recommendation searches;
 // RECOMMENDATIONS_CRON_SECRET lets a daily schedule refresh recommendations.
-Deno.serve(createHandler(admin, origins, key, { youtubeKey: Deno.env.get('YOUTUBE_API_KEY') ?? undefined, cronSecret: Deno.env.get('RECOMMENDATIONS_CRON_SECRET') ?? undefined }));
+// USDA_API_KEY raises food search from a trial limit to 1,000 lookups an hour;
+// FOOD_DATA_CONTACT is sent to Open Food Facts, which asks apps for a contact.
+Deno.serve(createHandler(admin, origins, key, { youtubeKey: Deno.env.get('YOUTUBE_API_KEY') ?? undefined, cronSecret: Deno.env.get('RECOMMENDATIONS_CRON_SECRET') ?? undefined, usdaKey: Deno.env.get('USDA_API_KEY') ?? undefined, foodContact: Deno.env.get('FOOD_DATA_CONTACT') ?? undefined }));

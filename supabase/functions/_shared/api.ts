@@ -4,6 +4,7 @@ import { body, failure, json } from './http.ts';
 import { householdStore } from './store.ts';
 import { readBackup } from './backup.ts';
 import { handleMcp } from './mcp.ts';
+import { claudeAccess, isConnectedApp } from './claude.ts';
 import { challenge, protectedResource } from './oauth.ts';
 import { photoKey, rehostImage, signedPhotos, uploadPhotos } from './photos.ts';
 export { photoExtension } from './photos.ts';
@@ -11,6 +12,7 @@ import { beginRemindersSync, finishRemindersSync, remindersSyncStatus } from './
 
 // Loaded on demand so other requests don't pay for feed parsing at cold start.
 const recommendations = () => import('./recommendations.ts');
+const foods = () => import('./foods.ts');
 // Constant-time comparison for the optional scheduled-refresh secret.
 function sameSecret(given: string | null, expected: string) {
     if (!given || given.length !== expected.length) return false;
@@ -23,6 +25,10 @@ export type HandlerOptions = {
     youtubeKey?: string;
     /** Lets a daily schedule refresh recommendations without a login (optional, 32+ characters). */
     cronSecret?: string;
+    /** USDA FoodData Central key for food search (free; without it USDA allows only a few lookups an hour). */
+    usdaKey?: string;
+    /** How Open Food Facts can reach the operator, sent with lookups (optional). */
+    foodContact?: string;
 };
 
 export function createHandler(admin: SupabaseClient, allowedOrigins: string[], remindersSecret?: string, options: HandlerOptions = {}) {
@@ -82,6 +88,7 @@ export function createHandler(admin: SupabaseClient, allowedOrigins: string[], r
             if (path === 'command' && request.method === 'POST') {
                 const input = await body(request);
                 if (String(input.type).startsWith('reminders.')) throw new DomainError('Use the grocery sync connection for Reminders updates.', 403);
+                if (String(input.type).startsWith('change.')) throw new DomainError('Undo this from the list of changes.', 403);
                 return respond(json(await (input.response === 'delta' ? store.commandDelta : store.command)(input.type, input.payload, input.id, input.revision)));
             }
             if (path === 'import' && request.method === 'POST') {
@@ -95,6 +102,19 @@ export function createHandler(admin: SupabaseClient, allowedOrigins: string[], r
             if (path === 'recommendations' && request.method === 'GET') return respond(json({ recommendations: await (await recommendations()).listRecommendations(admin, householdId) }));
             if (path === 'recommendations/dismiss' && request.method === 'POST') return respond(json(await (await recommendations()).dismissRecommendation(admin, householdId, await body(request, 2000))));
             if (path === 'recommendations/refresh' && request.method === 'POST') return respond(json(await (await recommendations()).refreshRecommendations(admin, householdId, (await store.snapshot()).state, { youtubeKey: options.youtubeKey })));
+            // Food lookups for the health log. The log itself never passes through here:
+            // each phone reads and writes its own through sync_health_log.
+            if (path.startsWith('foods/')) {
+                const { foodSources, estimateRecipe } = await foods(), sources = foodSources({ usdaKey: options.usdaKey, contact: options.foodContact });
+                if (path === 'foods/search' && request.method === 'POST') return respond(json({ foods: await sources.search((await body(request, 2000)).query) }));
+                if (path === 'foods/barcode' && request.method === 'POST') return respond(json({ food: await sources.byBarcode((await body(request, 2000)).code) }));
+                if (path === 'foods/details' && request.method === 'POST') return respond(json({ food: (await sources.details([String((await body(request, 2000)).id ?? '')]))[0] ?? null }));
+                if (path === 'foods/estimate' && request.method === 'POST') {
+                    const { recipeId } = await body(request, 2000), recipe = (await store.snapshot()).state.recipes.find(r => r.id === recipeId);
+                    if (!recipe) throw new DomainError('This recipe was removed. Refresh and choose another.', 404);
+                    return respond(json({ updatedAt: recipe.updatedAt, lines: await estimateRecipe(recipe.ingredients, sources) }));
+                }
+            }
             if (path === 'export' && request.method === 'GET') return respond(json({ format: 'cookbook-household-v1', exportedAt: new Date().toISOString(), ...await store.snapshot() }));
             if (path === 'restore' && request.method === 'POST') {
                 const state = readBackup(await body(request, 20000000)), current = await store.snapshot(); // up to 2,000 recipes
@@ -111,11 +131,20 @@ export function createHandler(admin: SupabaseClient, allowedOrigins: string[], r
                 if (error || !data) throw new DomainError('Your photo could not be loaded.', 404);
                 return respond(json({ url: data.signedUrl }));
             }
+            if (path === 'claude/undo' && request.method === 'POST') {
+                if (isConnectedApp(token)) throw new DomainError('Open HealthyTracking to do this.', 403);
+                return respond(json(await claudeAccess(admin, user.id, store).undo(String((await body(request, 2000)).id ?? ''), false)));
+            }
+            if (path === 'planner/suggest' && request.method === 'POST') {
+                // The app sends the goals it already has; they are used once and not kept.
+                const input = await body(request, 20000), { suggestWeek } = await import('./planner.ts');
+                return respond(json(suggestWeek((await store.snapshot()).state, input)));
+            }
             if (path === 'mcp' && request.method === 'POST') {
                 return respond(await handleMcp(request, store, {
                     rehost: link => rehostImage(admin, householdId, link),
                     addRecommendations: async (picks, state) => (await recommendations()).addRecommendations(admin, householdId, state, picks),
-                }));
+                }, { claude: claudeAccess(admin, user.id, store), foods: async () => (await foods()).foodSources({ usdaKey: options.usdaKey, contact: options.foodContact }) }));
             }
             if (path === 'mcp') return respond(new Response(null, { status: 405, headers: { Allow: 'POST' } }));
             throw new DomainError('This action is not available.', 404);

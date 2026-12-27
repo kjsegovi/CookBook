@@ -3,6 +3,8 @@ import { createServer } from 'node:http';
 import { fixture, householdId } from './backend.mjs';
 import { initialState, blankRecipe, parseIngredient } from '../../supabase/functions/_shared/domain.ts';
 import { applyCommand } from '../../supabase/functions/_shared/commands.ts';
+import { sampleFoodServices } from './health-log.mjs';
+globalThis.fetch=sampleFoodServices();
 const f=fixture('owner',['http://127.0.0.1:4173']);
 f.photoBase='http://127.0.0.1:54321/storage/';
 const saveDelay=Math.max(0,Number(process.env.COOKBOOK_TEST_SAVE_DELAY_MS)||0), readDelay=Math.max(0,Number(process.env.COOKBOOK_TEST_READ_DELAY_MS)||0);
@@ -29,7 +31,8 @@ const server=createServer(async(req,res)=>{
     const headers={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Headers':req.headers['access-control-request-headers']||'authorization,apikey,content-type,x-household-id,x-client-info,x-supabase-api-version,x-region','Access-Control-Allow-Methods':'GET,POST,PUT,OPTIONS','Access-Control-Max-Age':'3600','Content-Type':'application/json'};
     if(!origin)delete headers['Access-Control-Allow-Origin'];
     if(req.method==='OPTIONS'){res.writeHead(204,headers);res.end();return;}
-    const chunks=[];for await(const chunk of req)chunks.push(chunk);const bytes=Buffer.concat(chunks);
+    // An app closed in the middle of a request must not stop the server.
+    const chunks=[];try{for await(const chunk of req)chunks.push(chunk);}catch{return;}const bytes=Buffer.concat(chunks);
     let status=200,data;
     const account=accountFor(req.headers.authorization?.replace(/^Bearer /,''));
     const done=(code,body,extra={})=>{
@@ -45,12 +48,18 @@ const server=createServer(async(req,res)=>{
     }else if(url.pathname==='/auth/v1/user'){if(account)data=userFor(account);else{status=401;data={msg:'Sign in'};}}
     else if(url.pathname==='/auth/v1/logout'){status=204;}
     else if(url.pathname==='/auth/v1/recover')data={};
+    else if(url.pathname.startsWith('/auth/v1/oauth/authorizations/')){
+        // A made-up app asking to connect, for looking at the consent page.
+        if(!account)return done(401,{msg:'Sign in'});
+        data=url.pathname.endsWith('/consent')?{redirect_url:'http://127.0.0.1:4173/'}:{authorization_id:'sample',redirect_uri:'https://claude.ai/api/mcp/auth_callback',client:{id:'sample',name:'Claude',uri:'https://claude.ai',logo_uri:''},user:{id:account,email:'qa@example.test'},scope:'email'};
+    }
     else if(url.pathname.startsWith('/rest/v1/rpc/')){
         if(!account)return done(403,{code:'42501',message:'Sign in first.'});
         const name=url.pathname.split('/').at(-1), input=JSON.parse(bytes.toString()||'{}');
         if(name==='read_cookbook'&&readDelay)await new Promise(resolve=>setTimeout(resolve,readDelay));
         if(name==='set_cookbook_flag'&&saveDelay)await new Promise(resolve=>setTimeout(resolve,saveDelay));
         if(name==='cookbook_info')data={householdId,revision:f.row.revision};
+        else if(f.health.person[name]){const result=f.health.person[name](account,input);data=result.error??result.data;status=result.error?400:200;}
         else if(['read_cookbook','set_cookbook_flag'].includes(name)){
             const result=await f.admin.rpc(name,input);data=result.error??result.data;status=result.error?result.status??400:200;
         }else{status=404;data={code:'PGRST202',message:'Not found'};}

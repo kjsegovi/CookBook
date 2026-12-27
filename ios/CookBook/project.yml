@@ -1,0 +1,159 @@
+# Generate the Xcode project with: xcodegen generate
+name: CookBook
+options:
+  deploymentTarget:
+    iOS: "27.1"
+    watchOS: "27.1"
+configs:
+  Debug: debug
+  Local: debug
+  Release: release
+configFiles:
+  Debug: Config/Production.xcconfig
+  Local: Config/Local.xcconfig
+  Release: Config/Production.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    TARGETED_DEVICE_FAMILY: "1"
+    ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: YES
+    CODE_SIGN_STYLE: Automatic
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+  configs:
+    # Every target's id, the shared folder and the widget links follow from this one id.
+    # Development installs stay apart from the TestFlight app, com.kjsegovi.cookbook.
+    Debug: { APP_ID: com.kjsegovi.cookbook.dev, APP_LINK: healthytracking-dev }
+    Local: { APP_ID: com.kjsegovi.cookbook.local, APP_LINK: healthytracking-local }
+    Release: { APP_ID: com.kjsegovi.cookbook, APP_LINK: healthytracking }
+targets:
+  CookBook:
+    type: application
+    platform: iOS
+    sources: [Sources, Shared]
+    dependencies:
+      - target: CookBookWidgets
+      - target: CookBookWatch
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_ID)
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: HealthyTracking
+        NSHealthShareUsageDescription: Shows your steps, workouts and weight beside what you eat. They stay on this phone and your watch.
+        NSHealthUpdateUsageDescription: Adds the food, drinks, exercise and weight you log here to Apple Health.
+        NSCameraUsageDescription: Scans the barcode on a food package, or takes a picture of your meal, so you can log it. Pictures aren’t saved or sent.
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        AppGroup: group.$(APP_ID)
+        AppLink: $(APP_LINK)
+        CFBundleURLTypes:
+          - CFBundleURLName: $(APP_ID)
+            CFBundleURLSchemes: [$(APP_LINK)]
+        CookBookURL: $(COOKBOOK_URL)
+        CookBookKey: $(COOKBOOK_KEY)
+        UILaunchScreen: {}
+        ITSAppUsesNonExemptEncryption: false
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+    entitlements:
+      path: CookBook.entitlements
+      properties:
+        com.apple.developer.healthkit: true
+        com.apple.security.application-groups: [group.$(APP_ID)]
+  CookBookWidgets:
+    type: app-extension
+    platform: iOS
+    sources: [Widgets, Shared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_ID).widgets
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    info:
+      path: Generated/Widgets.plist
+      properties: &widgetInfo
+        CFBundleDisplayName: HealthyTracking
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        AppGroup: group.$(APP_ID)
+        AppLink: $(APP_LINK)
+        NSHealthShareUsageDescription: Shows your steps beside what you eat. They stay on this phone and your watch.
+        NSExtension: { NSExtensionPointIdentifier: com.apple.widgetkit-extension }
+    entitlements:
+      path: Generated/Widgets.entitlements
+      properties: &shared
+        com.apple.developer.healthkit: true
+        com.apple.security.application-groups: [group.$(APP_ID)]
+  CookBookWatch:
+    type: application
+    platform: watchOS
+    sources: [Watch, Shared]
+    dependencies:
+      - target: CookBookWatchWidgets
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_ID).watchkitapp
+        TARGETED_DEVICE_FAMILY: "4"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    info:
+      path: Generated/Watch.plist
+      properties:
+        CFBundleDisplayName: HealthyTracking
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        AppGroup: group.$(APP_ID)
+        AppLink: $(APP_LINK)
+        WKApplication: true
+        WKCompanionAppBundleIdentifier: $(APP_ID)
+        NSHealthShareUsageDescription: Shows your steps beside what you eat. They stay on this phone and your watch.
+        NSHealthUpdateUsageDescription: Adds the water you log here to Apple Health, from your iPhone.
+    entitlements:
+      path: Generated/Watch.entitlements
+      properties: *shared
+  CookBookWatchWidgets:
+    type: app-extension
+    platform: watchOS
+    sources: [Widgets, Shared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_ID).watchkitapp.widgets
+        TARGETED_DEVICE_FAMILY: "4"
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    info:
+      path: Generated/WatchWidgets.plist
+      properties: *widgetInfo
+    entitlements:
+      path: Generated/WatchWidgets.entitlements
+      properties: *shared
+  CookBookTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies:
+      - target: CookBook
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.kjsegovi.cookbook.tests
+schemes:
+  CookBook:
+    build:
+      targets: { CookBook: all }
+    run: { config: Debug }
+    archive: { config: Release }
+  CookBook Local:
+    build:
+      targets: { CookBook: all, CookBookTests: [test] }
+    run: { config: Local }
+    test:
+      config: Local
+      targets: [CookBookTests]

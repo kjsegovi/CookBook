@@ -1,6 +1,7 @@
 import { recipeChangesSchema } from './recipe-schema.ts';
 import { acknowledgeRemindersSync, applyRemindersSync } from './reminders-domain.ts';
 import { stableJson } from './state-patch.ts';
+import { undoChange } from './changes.ts';
 import { autoLeftovers, canonical, clean, convert, DomainError, generatedShopping, normalizeRecipe, positive, recommendationFeeds, reserved, shiftDate, validDate, weekEnd, type State, type PantryItem, type PlanEntry, type PreparedBatch, type ShoppingItem, type ImportDraft, type Recipe, type Menu, type MenuItem } from './domain.ts';
 
 // Compares a record with the JSON a form captured, ignoring key order (database
@@ -225,6 +226,28 @@ export function applyCommand(original: State, type: string, p: any, operationId:
             if (['Breakfast', 'Lunch', 'Dinner', 'Snack'].includes(p.slot)) entry.slot = p.slot;
             break;
         }
+        case 'plan.week': {
+            // Several dinners at once, saved whole or not at all. A leftover names the
+            // batch it comes from, or the date of a dinner cooked earlier in this list.
+            if (!Array.isArray(p.meals) || !p.meals.length || p.meals.length > 42) throw new DomainError('Choose at least one meal.');
+            let next = s; const cooked = new Map<string, string>(), base = operationId.slice(0, 80);
+            const meals = [...p.meals].sort((a, b) => Number(a?.kind === 'leftover') - Number(b?.kind === 'leftover'));
+            for (const [index, meal] of meals.entries()) {
+                const batchId = meal?.leftoverOf ? cooked.get(clean(meal.leftoverOf, 10)) : meal?.batchId;
+                if (meal?.leftoverOf && !batchId) throw new DomainError('Choose the dinner these leftovers come from.');
+                const id = `${base}-m${index.toString(36)}`;
+                next = applyCommand(next, 'plan.save', { ...meal, id, batchId, __expected: undefined }, id, at);
+                if (meal.kind !== 'leftover' && !cooked.has(meal.date)) cooked.set(meal.date, id);
+            }
+            s.plan = next.plan;
+            break;
+        }
+        // Only the server runs this, with a record it kept itself.
+        case 'change.undo': {
+            const next = undoChange(s, p, at);
+            next.operations = [...s.operations, operationId];
+            return next;
+        }
         case 'plan.delete': {
             const old = s.plan.find(x => x.id === p.id);
             if (old?.done)
@@ -321,7 +344,8 @@ export function applyCommand(original: State, type: string, p: any, operationId:
                 const previous = old.find(x => !x.manual && x.key === item.key && !x.addedToPantry);
                 if (previous) {
                     item.id = previous.id;
-                    item.checked = s.shoppingWeek === week && previous.checked;
+                    // A list made again a few days later still covers what was just bought.
+                    item.checked = previous.checked && !!s.shoppingWeek && Math.abs(Date.parse(week) - Date.parse(s.shoppingWeek)) < 7 * 86400000;
                     item.addedToPantry = previous.addedToPantry;
                     if (previous.override) {
                         item.amount = previous.amount;

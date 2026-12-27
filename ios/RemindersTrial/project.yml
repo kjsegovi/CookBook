@@ -1,0 +1,35 @@
+# Step 0 of docs/iphone-app-plan.md: a throwaway app that proves Reminders access.
+# Generate with: xcodegen generate
+name: RemindersTrial
+options:
+  deploymentTarget:
+    iOS: "27.1"
+configFiles:
+  Debug: ../Local.xcconfig
+  Release: ../Local.xcconfig
+targets:
+  RemindersTrial:
+    type: application
+    platform: iOS
+    sources: [Sources]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.kjsegovi.cookbook.trial
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+        MARKETING_VERSION: "0.0.1"
+        CURRENT_PROJECT_VERSION: "1"
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Reminders Trial
+        UILaunchScreen: {}
+        NSRemindersFullAccessUsageDescription: This trial reads and changes only the list named CookBook Test.
+        UIBackgroundModes: [fetch]
+        BGTaskSchedulerPermittedIdentifiers: [com.kjsegovi.cookbook.trial.refresh]
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
