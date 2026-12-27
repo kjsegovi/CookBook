@@ -12,6 +12,7 @@ export function healthLogs() {
             const id = c.id.toLowerCase(), old = log.entries.get(id), changedAt = c.changedAt < now ? c.changedAt : now;
             log.revision++;
             if (!old || (!old.deleted && changedAt >= old.changedAt)) log.entries.set(id, { id, kind: c.kind, day: c.day, data: c.deleted ? {} : c.data, deleted: !!c.deleted, changedAt, revision: log.revision });
+            else old.revision = log.revision; // The device that lost hears what is kept.
         }
         if (new_goals) { log.goals = new_goals; log.goalsRevision = ++log.revision; }
         const rows = [...log.entries.values()].filter(e => e.revision > since).sort((a, b) => a.revision - b.revision).slice(0, 500), more = rows.length === 500;

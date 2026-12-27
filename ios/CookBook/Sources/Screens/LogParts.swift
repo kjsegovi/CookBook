@@ -9,7 +9,7 @@ struct BowlView: View {
         guard let calories = amounts[.calories], calories > 0 else { return [] }
         // Without a goal the bowl shows only the mix, always filled to the same height.
         let level = goal.map { min(calories / $0, 1) } ?? 0.7
-        let energy = [(Color.accent, (amounts[.protein] ?? 0) * 4), (Color.grain, (amounts[.carbs] ?? 0) * 4), (Color.cream, (amounts[.fat] ?? 0) * 9)]
+        let energy: [(Color, Double)] = [(Color.accent, (amounts[.protein] ?? 0) * 4), (Color.grain, (amounts[.carbs] ?? 0) * 4), (Color.cream, (amounts[.fat] ?? 0) * 9)]
         let total = energy.reduce(0) { $0 + $1.1 }
         guard total > 0 else { return [(Color.grain, level)] }
         return energy.map { (color: $0.0, share: $0.1 / total * level) }
@@ -42,12 +42,13 @@ struct BowlView: View {
 private struct HalfBowl: Shape {
     func path(in rect: CGRect) -> Path {
         // How far a quarter circle's control points sit from its ends.
-        let bend = 0.5523, x = rect.width / 2, y = rect.height
+        let bend: CGFloat = 0.5523, sideways: CGFloat = rect.width / 2 * bend, down: CGFloat = rect.minY + rect.height * bend
+        let bottom = CGPoint(x: rect.midX, y: rect.maxY)
         var path = Path()
         path.move(to: CGPoint(x: rect.minX, y: rect.minY))
         path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
-        path.addCurve(to: CGPoint(x: rect.midX, y: rect.maxY), control1: CGPoint(x: rect.maxX, y: rect.minY + y * bend), control2: CGPoint(x: rect.midX + x * bend, y: rect.maxY))
-        path.addCurve(to: CGPoint(x: rect.minX, y: rect.minY), control1: CGPoint(x: rect.midX - x * bend, y: rect.maxY), control2: CGPoint(x: rect.minX, y: rect.minY + y * bend))
+        path.addCurve(to: bottom, control1: CGPoint(x: rect.maxX, y: down), control2: CGPoint(x: rect.midX + sideways, y: rect.maxY))
+        path.addCurve(to: CGPoint(x: rect.minX, y: rect.minY), control1: CGPoint(x: rect.midX - sideways, y: rect.maxY), control2: CGPoint(x: rect.minX, y: down))
         path.closeSubpath()
         return path
     }

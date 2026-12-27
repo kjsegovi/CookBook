@@ -35,6 +35,7 @@ final class Kitchen {
         diary = Diary(server: server, files: logs)
         photos = photoFolder.map { PhotoStore(server: server, transport: transport, folder: $0) } ?? PhotoStore(server: server, transport: transport)
         self.files = files
+        diary.whenSignedOut = { [weak self] in Task { await self?.refresh() } }
     }
 
     func start() async {
@@ -49,8 +50,6 @@ final class Kitchen {
     /// Signing out on purpose removes this account's recipes, photos and log from the phone.
     func signOut() async {
         let account = userID
-        // Last chance for entries that are only on this phone.
-        await diary.sync()
         close(saying: nil)
         if let account {
             files.remove(account)

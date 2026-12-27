@@ -49,6 +49,9 @@ select pg_temp.check_true((select count(*) from jsonb_array_elements((public.syn
 -- Removing keeps only the id, and an old phone can't bring the entry back.
 select pg_temp.check_true((select e->'data' = '{}' and (e->>'deleted')::boolean from jsonb_array_elements((public.sync_health_log(jsonb_build_array(jsonb_build_object('id','a0000000-0000-4000-8000-000000000001','kind','food','day','2027-01-14','changedAt',now(),'deleted',true,'data',jsonb_build_object('name','Secret')))))->'entries') e where e->>'id' like '%1'), 'a removed entry keeps no details');
 select pg_temp.check_true((select (e->>'deleted')::boolean from jsonb_array_elements((public.sync_health_log(pg_temp.food('a0000000-0000-4000-8000-000000000001',now())))->'entries') e where e->>'id' like '%1'), 'a removed entry stays removed');
+-- A phone that is already up to date, and whose change loses, still hears what was kept.
+create temporary table seen as select (public.sync_health_log()->>'revision')::bigint revision;
+select pg_temp.check_true((select (e->>'deleted')::boolean from jsonb_array_elements((public.sync_health_log(pg_temp.food('a0000000-0000-4000-8000-000000000001',now()),null,(select revision from seen)))->'entries') e), 'a phone learns that its entry was removed elsewhere');
 
 -- Drinks and weight.
 select public.sync_health_log('[{"id":"a0000000-0000-4000-8000-000000000003","kind":"drink","day":"2027-01-14","changedAt":"2026-01-01T00:00:00Z","data":{"name":"Coffee","milliliters":355,"countsAsWater":true,"amounts":{"caffeine":145}}},{"id":"a0000000-0000-4000-8000-000000000004","kind":"weight","day":"2027-01-14","changedAt":"2026-01-01T00:00:00Z","data":{"kilograms":68.2}}]');
@@ -67,6 +70,7 @@ select pg_temp.check_true(not exists (select 1 from jsonb_array_elements((public
 -- Goals: newest wins, and an unset goal is simply absent.
 select pg_temp.check_true((public.sync_health_log('[]','{"changedAt":"2026-06-01T00:00:00Z","values":{"calories":2100,"water":1893}}'))->'goals'->'values'->>'calories' = '2100', 'goals are saved');
 select pg_temp.check_true((public.sync_health_log('[]','{"changedAt":"2026-05-01T00:00:00Z","values":{"calories":1}}'))->'goals'->'values'->>'calories' = '2100', 'older goals are ignored');
+select pg_temp.check_true((public.sync_health_log('[]','{"changedAt":"2026-05-01T00:00:00Z","values":{"calories":1}}',(public.sync_health_log()->>'revision')::bigint))->'goals'->'values'->>'calories' = '2100', 'a phone whose goals lose hears the newer ones');
 select pg_temp.expect_error('select public.sync_health_log(''[]'',''{"changedAt":"2026-06-01T00:00:00Z","values":{"calories":-5}}'')','22023');
 select pg_temp.check_true(not ((public.sync_health_log('[]',null,(public.sync_health_log()->>'revision')::bigint)) ? 'goals'), 'unchanged goals are not repeated');
 

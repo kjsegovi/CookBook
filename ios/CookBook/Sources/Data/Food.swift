@@ -65,11 +65,18 @@ extension Recipe {
 }
 
 enum Barcode {
+    /// Whether the last digit matches the others, as on every full barcode.
+    static func addsUp(_ digits: String) -> Bool {
+        let numbers = digits.compactMap(\.wholeNumberValue).reversed()
+        let sum = numbers.enumerated().reduce(0) { $0 + $1.element * ($1.offset.isMultiple(of: 2) ? 1 : 3) }
+        return sum.isMultiple(of: 10)
+    }
     /// The number to look up. Small packages carry a shortened code (UPC-E), written out in full here.
     static func number(_ payload: String, isShort: Bool = false) -> String? {
         let digits = payload.filter { $0.isASCII && $0.isNumber }
-        guard isShort else { return [8, 12, 13, 14].contains(digits.count) ? digits : nil }
-        guard digits.count == 8 else { return nil }
+        guard [8, 12, 13, 14].contains(digits.count) else { return nil }
+        // Typed in, both kinds have eight digits. Only a full one (EAN-8) adds up by itself.
+        guard digits.count == 8, isShort || !addsUp(digits) else { return digits }
         let d = digits.map { String($0) }, middle: [String]
         switch d[6] {
         case "0", "1", "2": middle = [d[1], d[2], d[6], "0000", d[3], d[4], d[5]]

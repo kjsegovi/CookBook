@@ -182,6 +182,16 @@ private struct SignedIn: SessionVault {
         #expect(diary.log.unsentCount == 0)
         #expect(diary.entries(on: .today).count == 3, "it stays on this phone")
     }
+    @Test func passingTroubleKeepsEverythingQueued() async {
+        let diary = await diary(LogServer { _, _ in (400, "<html>") })
+        for name in ["One", "Two"] { diary.save(soup(name), on: .today) }
+        await diary.sync()
+        #expect(diary.log.unsentCount == 2 && diary.problem != nil)
+    }
+    @Test func averagesAYearWithoutHittingTheLimit() {
+        let days = (0..<365).map { DayTotals(day: Day.today.adding(-$0), entries: [LogEntry(day: .today, .food(LoggedFood(name: "Day", meal: .dinner, amounts: Amounts([.sodium: 3400]))))]) }
+        #expect(UsualDay(days).amounts[.sodium].map { abs($0 - 3400) < 1 } == true)
+    }
     @Test func aClosedLogShowsNothingAndOpensAgain() async {
         let transport = LogServer { _, _ in (0, "") }
         let first = await diary(transport)
@@ -227,6 +237,9 @@ struct FoodTests {
         #expect(Barcode.number("01234531", isShort: true) == "012300000451")
         #expect(Barcode.number("01234541", isShort: true) == "012340000051")
         #expect(Barcode.number("01234565", isShort: true) == "012345000065")
+        #expect(Barcode.number("04252614") == "042100005264", "typed in, without knowing which kind it is")
+        #expect(Barcode.number("96385074") == "96385074")
+        #expect(Barcode.number("042100005264", isShort: true) == "042100005264")
         #expect(Barcode.number("0012345678905") == "0012345678905")
         #expect(Barcode.number("https://example.test") == nil)
     }

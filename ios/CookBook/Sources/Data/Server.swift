@@ -19,6 +19,8 @@ enum ServerError: Error, Equatable {
     case offline
     case server(Int)
     case unreadable
+    /// The database will never accept this change as it is.
+    case invalid
     /// The server explained what was wrong, in words meant for the person.
     case explained(String)
 
@@ -30,6 +32,7 @@ enum ServerError: Error, Equatable {
         case .offline: "HealthyTracking can’t be reached. Check your connection."
         case .server: "HealthyTracking is busy right now. Please try again."
         case .unreadable: "The answer couldn’t be read. Please try again."
+        case .invalid: "That couldn’t be saved."
         case .explained(let text): text
         }
     }
@@ -225,7 +228,8 @@ struct CookbookServer: Sendable {
         struct Answer: Decodable { let food: Food? }
         return try await ask("foods/details", ["id": id], Answer.self).food
     }
-    func estimate(recipe id: String) async throws -> RecipeEstimate { try await ask("foods/estimate", ["recipeId": id], RecipeEstimate.self) }
+    /// Looks up every ingredient, so it may take a while.
+    func estimate(recipe id: String) async throws -> RecipeEstimate { try await ask("foods/estimate", ["recipeId": id], RecipeEstimate.self, timeout: 90) }
 
     /// Saves nutrition to the shared recipe, unless someone changed the recipe after `updatedAt`.
     func save(_ nutrition: Recipe.Nutrition, recipe id: String, updatedAt: String) async throws {
@@ -234,18 +238,19 @@ struct CookbookServer: Sendable {
         struct Input: Encodable { let type = "recipe.update", id = UUID().uuidString, response = "delta", payload: Payload }
         _ = try await post("functions/v1/cookbook/command", try JSONEncoder().encode(Input(payload: Payload(recipeId: id, expectedUpdatedAt: updatedAt, changes: Changes(nutrition: nutrition)))), explains: true)
     }
-    private func ask<Answer: Decodable>(_ path: String, _ body: [String: String], _ type: Answer.Type) async throws -> Answer {
-        let data = try await post("functions/v1/cookbook/" + path, try JSONEncoder().encode(body), explains: true)
+    private func ask<Answer: Decodable>(_ path: String, _ body: [String: String], _ type: Answer.Type, timeout: TimeInterval = 20) async throws -> Answer {
+        let data = try await post("functions/v1/cookbook/" + path, try JSONEncoder().encode(body), explains: true, timeout: timeout)
         guard let answer = try? JSONDecoder().decode(Answer.self, from: data) else { throw ServerError.unreadable }
         return answer
     }
 
-    private func post(_ path: String, _ body: Data, explains: Bool = false) async throws -> Data {
+    private func post(_ path: String, _ body: Data, explains: Bool = false, timeout: TimeInterval = 20) async throws -> Data {
         var token = try await keeper.token()
         for attempt in 0..<2 {
             var request = URLRequest(url: backend.url.appending(path: path))
             request.httpMethod = "POST"
             request.httpBody = body
+            request.timeoutInterval = timeout
             request.setValue(backend.key, forHTTPHeaderField: "apikey")
             request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -254,12 +259,18 @@ struct CookbookServer: Sendable {
             guard Self.isDenied(status, data) else {
                 struct Explanation: Decodable { let error: String }
                 if explains, let text = (try? JSONDecoder().decode(Explanation.self, from: data))?.error, !text.isEmpty { throw ServerError.explained(text) }
-                throw ServerError.server(status)
+                throw Self.isInvalid(status, data) ? ServerError.invalid : ServerError.server(status)
             }
             if attempt == 0 { token = try await keeper.renew(after: token) }
         }
         await keeper.forget()
         throw ServerError.signedOut
+    }
+    /// The database's own codes for bad input. Any other 400 may be passing trouble, worth another try.
+    private static func isInvalid(_ status: Int, _ data: Data) -> Bool {
+        struct Refusal: Decodable { let code: String? }
+        guard status == 400, let code = (try? JSONDecoder().decode(Refusal.self, from: data))?.code else { return false }
+        return code.hasPrefix("22") || code.hasPrefix("23")
     }
     /// 42501 is how the database says "sign in first".
     private static func isDenied(_ status: Int, _ data: Data) -> Bool {

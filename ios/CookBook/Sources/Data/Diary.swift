@@ -14,6 +14,9 @@ final class Diary {
     @ObservationIgnored private var syncing: Task<Void, Never>?
     @ObservationIgnored private var isSyncWanted = false
     @ObservationIgnored private var writing: Task<Void, Never>?
+    @ObservationIgnored private var retry: Task<Void, Never>?
+    /// The saved sign-in stopped working while the log was being sent.
+    @ObservationIgnored var whenSignedOut: () -> Void = {}
 
     init(server: CookbookServer, files: LogFiles = LogFiles()) { (self.server, self.files) = (server, files) }
 
@@ -27,6 +30,7 @@ final class Diary {
     /// Closes the log and leaves it on this phone for the next sign-in.
     func close() {
         syncing?.cancel()
+        retry?.cancel()
         (account, syncing, isSyncWanted, problem) = (nil, nil, false, nil)
         log = SavedLog()
     }
@@ -96,6 +100,7 @@ final class Diary {
     }
     private func exchange(for account: String) async {
         var limit = 200
+        retry?.cancel()
         while isSyncWanted, account == self.account, !Task.isCancelled {
             isSyncWanted = false
             let batch = Array(log.changes.prefix(limit)), goals = limit == 1 && !batch.isEmpty ? nil : log.unsentGoals
@@ -108,17 +113,28 @@ final class Diary {
                 if reply.more || log.unsentCount > 0 { isSyncWanted = true }
             } catch {
                 guard account == self.account, !Task.isCancelled else { return }
-                if error as? ServerError == .server(400), !batch.isEmpty || goals != nil {
+                if error as? ServerError == .invalid, !batch.isEmpty || goals != nil {
                     // One bad change must not hold back the others: find it by sending them one at a time.
                     if batch.count + (goals == nil ? 0 : 1) == 1 { log.giveUp(on: batch.first?.id); write() } else { limit = 1 }
                     isSyncWanted = true
                 } else {
                     isSyncWanted = false
                     problem = "Saved on this phone. It’ll be sent when HealthyTracking can be reached."
+                    if error as? ServerError == .signedOut { whenSignedOut() } else { tryAgainSoon() }
                 }
             }
         }
         if account == self.account { syncing = nil }
+    }
+
+    private func tryAgainSoon() {
+        guard log.unsentCount > 0 else { return }
+        retry = Task {
+            try? await Task.sleep(for: .seconds(60))
+            guard !Task.isCancelled else { return }
+            // A new task, because sync() cancels this one.
+            Task { await sync() }
+        }
     }
 
     // File work stays off the main thread.

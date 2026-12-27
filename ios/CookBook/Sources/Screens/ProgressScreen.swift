@@ -6,6 +6,7 @@ struct ProgressScreen: View {
     @State private var range = Range.month
     @State private var isAddingWeight = false
 
+    private static let shown: [Nutrient] = [.calories, .protein, .carbs, .fat, .fiber, .sodium]
     enum Range: String, CaseIterable, Identifiable {
         case week = "Week", month = "Month", year = "Year"
         var id: String { rawValue }
@@ -35,7 +36,7 @@ struct ProgressScreen: View {
                 Section("Calories") { CalorieChart(days: days, first: first, goal: goals[.calories]) }
                 Section {
                     let usual = UsualDay(days)
-                    ForEach([Nutrient.calories] + Nutrient.macros + [.fiber, .sodium]) { nutrient in
+                    ForEach(Self.shown) { nutrient in
                         LabeledContent(nutrient.name, value: usual.amounts[nutrient].map(nutrient.text) ?? "Not listed")
                     }
                     LabeledContent("Water", value: usual.waterMilliliters.map { Units().volumeText($0) } ?? "Nothing logged")
@@ -55,9 +56,10 @@ struct UsualDay {
     let amounts: Amounts, waterMilliliters: Double?
     init(_ days: [DayTotals]) {
         let eaten = days.filter { $0.entries.contains { $0.food != nil } }, drunk = days.map(\.waterMilliliters).filter { $0 > 0 }
-        var sum = Amounts()
-        for day in eaten { sum.add(day.amounts) }
-        amounts = eaten.isEmpty ? Amounts() : sum.scaled(by: 1 / Double(eaten.count))
+        var average = Amounts()
+        // Divided first: a year of milligrams added up goes past the largest amount.
+        for day in eaten { average.add(day.amounts.scaled(by: 1 / Double(eaten.count))) }
+        amounts = average
         waterMilliliters = drunk.isEmpty ? nil : drunk.reduce(0, +) / Double(drunk.count)
     }
 }

@@ -93,6 +93,10 @@ begin
         on conflict (user_id, id) do update
             set kind = excluded.kind, day = excluded.day, data = excluded.data, deleted = excluded.deleted, changed_at = excluded.changed_at, revision = excluded.revision
             where excluded.changed_at >= e.changed_at and not e.deleted;
+        -- A device whose change lost must hear what is kept instead, so that entry counts as changed again.
+        if not found then
+            update public.health_entries set revision = next_revision where user_id = account and id = (change->>'id')::uuid;
+        end if;
     end loop;
 
     if new_goals is not null then
@@ -101,9 +105,11 @@ begin
             raise exception 'These goals could not be saved.' using errcode = '22023';
         end if;
         at := least((new_goals->>'changedAt')::timestamptz, now());
+        next_revision := next_revision + 1;
         if at >= p.goals_changed_at then
-            next_revision := next_revision + 1;
             update public.health_profiles set goals = new_goals, goals_revision = next_revision, goals_changed_at = at where user_id = account returning * into p;
+        else
+            update public.health_profiles set goals_revision = next_revision where user_id = account returning * into p;
         end if;
     end if;
     update public.health_profiles set revision = next_revision where user_id = account;

@@ -59,13 +59,7 @@ private struct RecipeList: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) { FilterMenu(search: $search, categories: kitchen.library.categories) }
             ToolbarItem(placement: .secondaryAction) {
-                Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right") {
-                    Task {
-                        // So the question can say whether anything would be lost.
-                        await kitchen.diary.sync()
-                        isAskingToSignOut = true
-                    }
-                }
+                Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right") { isAskingToSignOut = true }
             }
         }
         .confirmsSignOut($isAskingToSignOut)

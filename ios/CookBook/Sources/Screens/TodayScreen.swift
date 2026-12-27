@@ -3,14 +3,18 @@ import SwiftUI
 
 struct TodayScreen: View {
     @Environment(Kitchen.self) private var kitchen
+    @Environment(\.scenePhase) private var scenePhase
     @State private var day = Day.today
+    /// The day it was when `day` was last checked.
+    @State private var lastToday = Day.today
     @State private var sheet: Sheet?
 
     private enum Sheet: Identifiable, Equatable {
-        case add(Meal), drink, weight, goals, edit(LogEntry)
+        // Each remembers the day it was opened for, in case midnight passes meanwhile.
+        case add(Meal, Day), drink(Day), weight(Day), goals, edit(LogEntry)
         var id: String {
             switch self {
-            case .add(let meal): "add-" + meal.rawValue
+            case .add(let meal, _): "add-" + meal.rawValue
             case .drink: "drink"
             case .weight: "weight"
             case .goals: "goals"
@@ -30,9 +34,9 @@ struct TodayScreen: View {
                     DaySummary(totals: totals, goals: diary.log.goals.values, setGoal: { sheet = .goals })
                     NavigationLink("Full nutrition") { NutritionScreen(title: day.title, totals: totals) }
                 }
-                WaterSection(totals: totals, goal: diary.log.goals.values.waterMilliliters, day: day, another: { sheet = .drink }, edit: { sheet = .edit($0) })
+                WaterSection(totals: totals, goal: diary.log.goals.values.waterMilliliters, day: day, another: { sheet = .drink(day) }, edit: { sheet = .edit($0) })
                 ForEach(Meal.allCases) { meal in
-                    MealSection(meal: meal, entries: totals.entries.filter { $0.food?.meal == meal }, add: { sheet = .add(meal) }, edit: { sheet = .edit($0) })
+                    MealSection(meal: meal, entries: totals.entries.filter { $0.food?.meal == meal }, add: { sheet = .add(meal, day) }, edit: { sheet = .edit($0) })
                 }
                 if !diary.log.goals.values.hidesWeight {
                     Section("Weight") {
@@ -40,7 +44,7 @@ struct TodayScreen: View {
                             EntryRow(name: "Weight", detail: nil, value: entry.weight.map { Units().weightText($0.kilograms) }) { sheet = .edit(entry) }
                                 .swipeActions { DeleteButton(entry: entry) }
                         }
-                        Button("Add weight", systemImage: "plus") { sheet = .weight }
+                        Button("Add weight", systemImage: "plus") { sheet = .weight(day) }
                     }
                 }
             }
@@ -53,14 +57,14 @@ struct TodayScreen: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Day after", systemImage: "chevron.right") { day = day.adding(1) }.disabled(day >= .today)
                 }
-                ToolbarItem(placement: .primaryAction) { Button("Add food", systemImage: "plus") { sheet = .add(.at()) } }
+                ToolbarItem(placement: .primaryAction) { Button("Add food", systemImage: "plus") { sheet = .add(.at(), day) } }
                 ToolbarItem(placement: .primaryAction) { Button("Goals and privacy", systemImage: "person.crop.circle") { sheet = .goals } }
             }
             .sheet(item: $sheet) { sheet in
                 switch sheet {
-                case .add(let meal): AddFoodScreen(day: day, meal: meal)
-                case .drink: DrinkSheet(day: day)
-                case .weight: WeightSheet(day: day)
+                case .add(let meal, let day): AddFoodScreen(day: day, meal: meal)
+                case .drink(let day): DrinkSheet(day: day)
+                case .weight(let day): WeightSheet(day: day)
                 case .goals: GoalsScreen()
                 case .edit(let entry): EntryEditor(entry: entry)
                 }
@@ -68,8 +72,14 @@ struct TodayScreen: View {
         }
         // A phone left open overnight moves on to the new day.
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
-            if day == Day.today.adding(-1) { day = .today }
+            moveToToday()
         }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { moveToToday() } }
+    }
+    /// Someone looking at another day on purpose stays there.
+    private func moveToToday() {
+        if day == lastToday { day = .today }
+        lastToday = .today
     }
 }
 
@@ -95,9 +105,9 @@ private struct DaySummary: View {
             }
             .accessibilityElement(children: .combine)
             VStack(alignment: .leading, spacing: 10) {
-                macro(.fat, .cream)
-                macro(.carbs, .grain)
-                macro(.protein, .accent)
+                macroRow(.fat, .cream)
+                macroRow(.carbs, .grain)
+                macroRow(.protein, .accent)
                 if let left { Text(left).font(.footnote).foregroundStyle(.muted) }
                 else { Button("Set a goal", action: setGoal).font(.footnote).buttonStyle(.borderless) }
             }
@@ -108,7 +118,7 @@ private struct DaySummary: View {
         Text(Nutrient.calories.text(totals.amounts[.calories] ?? 0)).font(.heading(.title))
         Text(goals[.calories].map { "of \(Nutrient.calories.text($0)) calories" } ?? "calories").font(.footnote).foregroundStyle(.muted)
     }
-    private func macro(_ nutrient: Nutrient, _ color: Color) -> some View {
+    private func macroRow(_ nutrient: Nutrient, _ color: Color) -> some View {
         HStack(spacing: 8) {
             RoundedRectangle(cornerRadius: 4).fill(color).stroke(.accent.opacity(0.5), lineWidth: 1).frame(width: 14, height: 14).accessibilityHidden(true)
             Text(nutrient.name).foregroundStyle(.muted)

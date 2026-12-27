@@ -40,12 +40,7 @@ struct GoalsScreen: View {
                     Text("A lookup sends only the words or barcode you’re looking for. Open Food Facts data is available under the Open Database License.")
                 }
                 Section {
-                    Button("Sign out", role: .destructive) {
-                        Task {
-                            await kitchen.diary.sync()
-                            isAskingToSignOut = true
-                        }
-                    }
+                    Button("Sign out", role: .destructive) { isAskingToSignOut = true }
                 } footer: { Text("Signed in as \(kitchen.email)") }
             }
             .scrollContentBackground(.hidden)
@@ -97,5 +92,7 @@ private struct SignOutQuestion: ViewModifier {
         content.confirmationDialog("Sign out of HealthyTracking?", isPresented: $isAsking, titleVisibility: .visible) {
             Button("Sign out", role: .destructive) { Task { await kitchen.signOut() } }
         } message: { Text(message) }
+        // A last try while the question is up. The message changes once everything is sent.
+        .onChange(of: isAsking) { if isAsking { Task { await kitchen.diary.sync() } } }
     }
 }
