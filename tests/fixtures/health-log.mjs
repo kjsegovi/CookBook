@@ -106,6 +106,12 @@ async function claudeSample(request) {
         const ideas = samplePages.map(({ title, url, why, calories, protein, minutes }) => ({ title, url, why, calories, protein, minutes }));
         return Response.json({ stop_reason: 'end_turn', content: [{ type: 'web_search_tool_result', content: samplePages.map(({ url, title }) => ({ type: 'web_search_result', url, title })) }, { type: 'text', text: JSON.stringify({ ideas }) }] });
     }
+    if (request.system.startsWith('You pick new recipes')) {
+        await new Promise(resolve => setTimeout(resolve, 3000));
+        const { meals } = JSON.parse(request.messages[0].content);
+        const ideas = samplePages.map(({ title, url, why, calories, protein }, index) => ({ meal: meals[index % meals.length].meal, title, url, why, calories, protein }));
+        return Response.json({ stop_reason: 'end_turn', content: [{ type: 'web_search_tool_result', content: samplePages.map(({ url, title }) => ({ type: 'web_search_result', url, title })) }, { type: 'text', text: JSON.stringify({ ideas }) }] });
+    }
     if (request.system.startsWith('You turn the description')) return Response.json({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ title: 'Weeknight salmon rice bowls', servings: 2, prepMinutes: 10, cookMinutes: 20, ingredients: ['2 salmon fillets', '200 g rice', '1 cucumber', '2 tbsp soy sauce', 'sesame seeds'], steps: ['Cook the rice.', 'Roast the salmon for 12 minutes.', 'Slice the cucumber and build the bowls.'], missing: ['No amount for the sesame seeds'] }) }] });
     return describedSample(request.messages[0].content);
 }

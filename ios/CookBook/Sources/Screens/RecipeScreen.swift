@@ -16,14 +16,18 @@ struct RecipeScreen: View {
     }
 
     var body: some View {
+        // A recipe Claude suggested can be read before it's saved. The rest needs the cookbook.
+        let isSaved = kitchen.library.byID[recipe.id] != nil
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 if !recipe.images.isEmpty { RecipePhotos(photos: recipe.images, selected: $photo) }
                 RecipeIntro(recipe: recipe)
-                Button { isLogging = true } label: {
-                    Label(recipe.nutrition?.calories.map { "Log my portion, \(Nutrient.calories.text($0)) calories a serving" } ?? "Log my portion", systemImage: "plus")
-                }
-                .buttonStyle(.borderedProminent)
+                if isSaved {
+                    Button { isLogging = true } label: {
+                        Label(recipe.nutrition?.calories.map { "Log my portion, \(Nutrient.calories.text($0)) calories a serving" } ?? "Log my portion", systemImage: "plus")
+                    }
+                    .buttonStyle(.borderedProminent)
+                } else { Text("Not saved yet. It joins your cookbook when you use the plan.").font(.callout).foregroundStyle(.muted) }
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Ingredients").font(.heading(.title2))
                     ServingsStepper(servings: $servings, original: recipe.servings)
@@ -37,7 +41,7 @@ struct RecipeScreen: View {
                     }
                 }
                 if let nutrition = recipe.nutrition { NutritionFacts(nutrition: nutrition) }
-                NavigationLink(recipe.nutrition?.calories == nil ? "Work out the calories" : "Check the calories") { EstimateScreen(recipe: recipe) }
+                if isSaved { NavigationLink(recipe.nutrition?.calories == nil ? "Work out the calories" : "Check the calories") { EstimateScreen(recipe: recipe) } }
                 RelatedRecipes(recipes: recipe.related.compactMap { kitchen.library.byID[$0] }.map { ($0.id, $0.title) }, open: open)
                 CookingHistory(batches: kitchen.library.history(of: recipe.id))
             }
@@ -55,7 +59,7 @@ struct RecipeScreen: View {
             }
         }
         .toolbar {
-            if !recipe.steps.isEmpty {
+            if isSaved, !recipe.steps.isEmpty {
                 ToolbarItem(placement: .primaryAction) { Button("Cook", systemImage: "frying.pan") { cook(servings) } }
             }
         }
