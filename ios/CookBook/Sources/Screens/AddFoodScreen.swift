@@ -144,7 +144,8 @@ struct AddFoodScreen: View {
             dockButton("Exercise", "flame", .exercise)
         }
         .padding(.vertical, 4)
-        .glassEffect(.regular, in: .capsule)
+        // Nearly solid, so the foods behind it don’t show through the words.
+        .background(Color.card.opacity(0.94), in: .capsule).shadow(color: .black.opacity(0.18), radius: 6, y: 2)
         .padding(.horizontal, 16).padding(.bottom, 4)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
@@ -281,7 +282,7 @@ private struct FoodRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            if let open { Button(action: open) { words }.buttonStyle(.plain).accessibilityElement(children: .combine).accessibilityHint("Opens it to change how much") }
+            if let open { Button(action: open) { words }.buttonStyle(.plain).accessibilityHint("Opens it to change how much") }
             else { words.accessibilityElement(children: .combine) }
             Button(action: add) {
                 Image(systemName: isAdded ? "checkmark" : "plus").font(.body.weight(.semibold)).foregroundStyle(isAdded ? Color.white : Color.accent)

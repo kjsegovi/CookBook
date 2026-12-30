@@ -197,6 +197,8 @@ private struct WeightLine: View {
             if let last = weights.last { PointMark(x: .value("Day", last.day.date), y: .value("Weight", units.weight(last.kilograms))).foregroundStyle(Color.accent) }
         }
         .chartYScale(domain: .automatic(includesZero: false))
+        // Room for the last date to end inside the card.
+        .chartXScale(range: .plotDimension(startPadding: 4, endPadding: 20))
         .chartYAxis(.hidden)
         .chartXAxis { AxisMarks(values: .automatic(desiredCount: 2)) { AxisValueLabel(format: .dateTime.month(.abbreviated).day()) } }
         .accessibilityHidden(true)

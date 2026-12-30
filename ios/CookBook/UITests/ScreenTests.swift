@@ -20,10 +20,13 @@ import XCTest
         let password = app.secureTextFields["Password"]
         password.tap()
         password.typeText("local-qa-password\n")
-        // iOS may offer to save the password.
-        let later = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Not Now"]
-        if later.waitForExistence(timeout: 5) { later.tap() }
+        // iOS offers to save the password, sometimes only after a while.
         XCTAssertTrue(button("Goals and privacy").waitForExistence(timeout: 20))
+        let later = [XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Not Now"], app.buttons["Not Now"]]
+        for _ in 0..<20 {
+            if let shown = later.first(where: \.exists) { shown.tap(); break }
+            Thread.sleep(forTimeInterval: 1)
+        }
     }
     private func picture(_ name: String) {
         Thread.sleep(forTimeInterval: 1)
@@ -38,20 +41,22 @@ import XCTest
     private func tap(_ element: XCUIElement, _ name: String = "") {
         _ = element.waitForExistence(timeout: 5)
         for _ in 0..<6 where !(element.exists && element.isHittable) { app.swipeUp(velocity: .slow) }
-        if element.exists, element.isHittable { element.tap() } else { XCTFail("Can’t tap \(name.isEmpty ? element.description : name)") }
+        if element.exists, element.isHittable { return element.tap() }
+        XCTFail("Can’t tap \(name.isEmpty ? element.description : name)")
+        for line in app.debugDescription.split(separator: "\n") where line.contains("Button,") { print("TREE \(line)") }
     }
     private func goBack() {
-        let back = app.navigationBars.buttons.matching(NSPredicate(format: "label IN {'Back','Today','Plan','Progress'}")).firstMatch
+        let back = app.buttons.matching(NSPredicate(format: "identifier == 'BackButton' OR label == 'Back'")).firstMatch
         tap(back, "Back")
     }
 
     func test1Pictures() {
+        // As wide as an opened iPhone Duo.
+        if UIDevice.current.userInterfaceIdiom == .pad { XCUIDevice.shared.orientation = .landscapeLeft }
         open()
         picture("01 Today")
-        print(app.debugDescription)
         app.swipeUp(); picture("02 Today, further down")
         tap(button("View diary")); picture("03 Diary")
-        print(app.debugDescription)
         app.swipeUp(); picture("04 Diary, further down")
         goBack()
         app.swipeDown(); app.swipeDown()
@@ -71,11 +76,10 @@ import XCTest
     func test2LogsAMealInOneVisit() {
         open()
         tap(button("Add food")); picture("30 Add food")
-        print(app.debugDescription)
         for tab in ["My meals", "My recipes", "My foods"] { tap(button(tab)); picture("31 \(tab)") }
         tap(button("Done"))
         tap(button("Log lunch"))
-        for food in ["Blueberries", "Granola", "Protein bar"] {
+        for food in ["Protein bar", "Blueberries", "Granola"] {
             tap(button("Add \(food)"))
             XCTAssertTrue(button("Added \(food)").waitForExistence(timeout: 3), food)
         }
@@ -84,6 +88,7 @@ import XCTest
         app.swipeUp(); picture("34 Food details, further down")
         goBack()
         // The check takes a food back.
+        app.swipeDown(); app.swipeDown()
         tap(button("Added Protein bar"))
         XCTAssertTrue(button("Add Protein bar").waitForExistence(timeout: 3))
         tap(button("Done"))
@@ -102,11 +107,13 @@ import XCTest
         picture("40 Planned dinner logged")
     }
     func test4DarkAndLargeText() {
-        XCUIDevice.shared.appearance = .dark
         open()
+        XCUIDevice.shared.appearance = .dark
+        Thread.sleep(forTimeInterval: 3)
         picture("50 Today, dark")
         tap(button("Progress")); picture("51 Progress, dark")
         tap(button("Add food")); picture("52 Add food, dark")
+        tap(button("Done")); tap(button("Today")); tap(button("View diary")); picture("52b Diary, dark")
         XCUIDevice.shared.appearance = .light
         app.terminate()
         open(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])

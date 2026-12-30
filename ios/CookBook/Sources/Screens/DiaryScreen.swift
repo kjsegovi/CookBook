@@ -22,7 +22,7 @@ struct DiaryPage: View {
                 .onPage()
             }
             Section {
-                RingAndMacros(amounts: totals.amounts)
+                RingAndMacros(amounts: totals.amounts).listRowSeparator(.hidden)
                 CalorieEquation(sum: kitchen.calorieSum(totals))
             }
             Section {

@@ -77,7 +77,7 @@ struct RingAndMacros: View {
                     Text(amounts[nutrient].map(nutrient.text) ?? "–").font(.headline)
                     Text(nutrient.name).font(.footnote).foregroundStyle(.muted)
                 }
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: textSize.isAccessibilitySize ? nil : .infinity)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(nutrient.name)
                 .accessibilityValue(amounts[nutrient].map { "\(nutrient.text($0)), \((shares[nutrient] ?? 0).formatted(.percent.precision(.fractionLength(0)))) of the calories" } ?? "Not listed")
@@ -134,7 +134,7 @@ struct WeekBars: View {
                             let share = GoalBar.share(values[day] ?? 0, of: top)
                             if share > 0 { Capsule().fill(tint).frame(height: max(height * share, 14)) }
                         }
-                    Text(day.letter).font(.caption).dynamicTypeSize(...DynamicTypeSize.xLarge)
+                    Text(day.letter).font(.caption).dynamicTypeSize(...DynamicTypeSize.xLarge).fixedSize().frame(width: 14)
                 }
             }
         }
