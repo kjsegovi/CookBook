@@ -31,6 +31,7 @@ struct LogRecipeScreen: View {
                     kitchen.diary.save(.food(logged), on: day)
                     done()
                 }
+                .buttonStyle(.borderedProminent).tint(.action)
                 .disabled((servings ?? 0) <= 0)
             }
         }

@@ -144,8 +144,7 @@ struct AddFoodScreen: View {
             dockButton("Exercise", "flame", .exercise)
         }
         .padding(.vertical, 4)
-        // Nearly solid, so the foods behind it don’t show through the words.
-        .background(Color.card.opacity(0.94), in: .capsule).shadow(color: .black.opacity(0.18), radius: 6, y: 2)
+        .background(.card, in: .capsule).shadow(color: .black.opacity(0.18), radius: 6, y: 2)
         .padding(.horizontal, 16).padding(.bottom, 4)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }

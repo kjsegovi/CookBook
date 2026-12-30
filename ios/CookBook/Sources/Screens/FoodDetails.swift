@@ -144,7 +144,7 @@ struct FoodAmountScreen: View {
             Section {} footer: { Text(food.isFromVolunteers ? "From Open Food Facts, which volunteers fill in. Check it against the package." : "From USDA FoodData Central.") }
         }
         .navigationTitle("Add food")
-        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Log", action: save).disabled(!canSave) } }
+        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Log", action: save).buttonStyle(.borderedProminent).tint(.action).disabled(!canSave) } }
         .task {
             // Search results list few measures; the full record knows "1 cup" and "1 large".
             guard !food.isFromVolunteers, let full = try? await kitchen.server.fullFood(food.id), !full.portions.isEmpty else { return }
@@ -192,6 +192,7 @@ struct AgainScreen: View {
                     kitchen.diary.save(.food(changed.now(meal)), on: day)
                     done()
                 }
+                .buttonStyle(.borderedProminent).tint(.action)
                 .disabled(food.count != nil && (count ?? 0) <= 0)
             }
         }

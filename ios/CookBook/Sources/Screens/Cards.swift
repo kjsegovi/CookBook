@@ -72,7 +72,7 @@ struct RingAndMacros: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Calories").accessibilityValue(amounts[.calories].map(Nutrient.calories.text) ?? "Not listed")
             ForEach(Nutrient.ringOrder) { nutrient in
-                VStack(spacing: 3) {
+                VStack(alignment: textSize.isAccessibilitySize ? .leading : .center, spacing: 3) {
                     Text((shares[nutrient] ?? 0).formatted(.percent.precision(.fractionLength(0)))).font(.caption.weight(.semibold)).foregroundStyle(nutrient.color)
                     Text(amounts[nutrient].map(nutrient.text) ?? "–").font(.headline)
                     Text(nutrient.name).font(.footnote).foregroundStyle(.muted)

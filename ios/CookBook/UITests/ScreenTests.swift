@@ -7,7 +7,6 @@ import XCTest
 
     override func setUp() async throws {
         continueAfterFailure = true
-        XCUIDevice.shared.appearance = .light
         app = XCUIApplication()
     }
     private func open(_ arguments: [String] = []) {
@@ -40,7 +39,10 @@ import XCTest
     /// Scrolls until something can be tapped, then taps it.
     private func tap(_ element: XCUIElement, _ name: String = "") {
         _ = element.waitForExistence(timeout: 5)
-        for _ in 0..<6 where !(element.exists && element.isHittable) { app.swipeUp(velocity: .slow) }
+        for _ in 0..<6 where !(element.exists && element.isHittable) {
+            // Back up when it is above the page.
+            if element.exists, element.frame.midY < 60 { app.swipeDown(velocity: .slow) } else { app.swipeUp(velocity: .slow) }
+        }
         if element.exists, element.isHittable { return element.tap() }
         XCTFail("Can’t tap \(name.isEmpty ? element.description : name)")
         for line in app.debugDescription.split(separator: "\n") where line.contains("Button,") { print("TREE \(line)") }
@@ -106,22 +108,23 @@ import XCTest
         XCTAssertTrue(log.waitForNonExistence(timeout: 5))
         picture("40 Planned dinner logged")
     }
-    func test4DarkAndLargeText() {
-        open()
-        XCUIDevice.shared.appearance = .dark
-        Thread.sleep(forTimeInterval: 3)
-        picture("50 Today, dark")
-        tap(button("Progress")); picture("51 Progress, dark")
-        tap(button("Add food")); picture("52 Add food, dark")
-        tap(button("Done")); tap(button("Today")); tap(button("View diary")); picture("52b Diary, dark")
-        XCUIDevice.shared.appearance = .light
-        app.terminate()
+    func test4LargeText() {
         open(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
-        picture("53 Today, large text")
-        app.swipeUp(); picture("54 Today, large text, further down")
-        tap(button("View diary")); picture("55 Diary, large text")
-        tap(button("Progress")); picture("56 Progress, large text")
-        tap(button("Plan")); picture("57 Plan, large text")
-        tap(button("Add food")); picture("58 Add food, large text")
+        picture("60 Today, large text")
+        app.swipeUp(); picture("61 Today, large text, further down")
+        tap(button("View diary")); picture("62 Diary, large text")
+        tap(button("Progress")); picture("63 Progress, large text")
+        tap(button("Plan")); picture("64 Plan, large text")
+        tap(button("Add food")); picture("65 Add food, large text")
+    }
+    /// Run by itself, with the simulator set to dark.
+    func test5Dark() {
+        open()
+        picture("50 Today, dark")
+        tap(button("View diary")); picture("51 Diary, dark")
+        tap(button("Plan")); picture("52 Plan, dark")
+        tap(button("Progress")); picture("53 Progress, dark")
+        tap(button("Add food")); picture("54 Add food, dark")
+        tap(button(startingWith: "Granola")); picture("55 Food details, dark")
     }
 }

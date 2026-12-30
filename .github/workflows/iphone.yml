@@ -36,22 +36,30 @@ jobs:
         timeout-minutes: 30
         run: |
           set -o pipefail; sh ios/test-screens.sh 2>&1 | tee screens.log | grep --line-buffered -E "error:|Test Case|TEST|TREE"
+      - if: always()
+        timeout-minutes: 12
+        run: |
+          duo=$(xcrun simctl list devices available | grep -m1 'iPhone Duo' | grep -oE '[0-9A-F-]{36}')
+          xcrun simctl boot $duo || true; xcrun simctl bootstatus $duo > /dev/null; xcrun simctl ui $duo appearance dark
+          COOKBOOK_PICTURES=dark COOKBOOK_ONLY=test5Dark COOKBOOK_SIMULATOR="platform=iOS Simulator,id=$duo" sh ios/test-screens.sh > dark.log 2>&1 || tail -n 30 dark.log
+          grep -E "error:|Test Case|TREE" dark.log
       # The opened phone uses the wide layout, which an iPad shows too.
       - if: always()
         timeout-minutes: 15
         run: |
           pad=$(xcrun simctl create Wide "$(xcrun simctl list devicetypes | grep -m1 -oE 'com.apple.CoreSimulator.SimDeviceType.iPad-mini[A-Za-z0-9-]*')")
-          xcrun simctl shutdown all; xcrun simctl boot $pad; xcrun simctl bootstatus $pad; sleep 20
+          xcrun simctl shutdown all; xcrun simctl boot $pad; xcrun simctl bootstatus $pad > /dev/null; sleep 20
           COOKBOOK_PICTURES=wide COOKBOOK_ONLY=test1Pictures COOKBOOK_SIMULATOR="platform=iOS Simulator,id=$pad" sh ios/test-screens.sh > wide.log 2>&1 || tail -n 30 wide.log
           grep -E "error:|Test Case|TREE" wide.log
       - if: always()
         run: |
-          for name in screens wide; do python3 ios/print-pictures.py ios/build/$name || true; done
+          for name in screens dark wide; do python3 ios/print-pictures.py ios/build/$name || true; done
       - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: screens
           path: |
             ios/build/screens
+            ios/build/dark
             ios/build/wide
             *.log
