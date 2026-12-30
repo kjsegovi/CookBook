@@ -133,27 +133,26 @@ private struct FoodEditor: View {
         return changed
     }
     var body: some View {
-        LogSheet(title: "Change amount") {
-            Section {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(food.name).font(.heading(.title2)).accessibilityAddTraits(.isHeader)
-                    if let brand = food.brand { Text(brand).foregroundStyle(.muted) }
-                }
-                AmountSummary(amounts: changed.amounts).padding(.vertical, 4)
-                if food.estimated == true { Text(food.recipeID == nil ? "An estimate." : "Estimated from the ingredients.").font(.footnote).foregroundStyle(.muted) }
-            }
-            Section {
-                NumberField("How many", value: $count, unit: food.portion.map { "× " + $0 } ?? "")
-                MealPicker(meal: $meal)
+        NavigationStack {
+            FoodDetails(name: food.name, brand: food.brand, amounts: changed.amounts, day: day) {
+                if let portion = food.portion { BoxedText(label: "Serving size", text: portion) }
+                BoxedNumber("Number of servings", value: $count)
+                BoxedMeal(meal: $meal)
                 DayPicker(day: $day)
+            } more: {
+                Section { RemoveButton(entry: entry) } footer: { if food.estimated == true { Text(food.recipeID == nil ? "An estimate." : "Estimated from the ingredients.") } }
             }
-            Button("Save") {
-                kitchen.diary.save(.food(changed), on: day, replacing: entry)
-                dismiss()
+            .navigationTitle("Change food")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        kitchen.diary.save(.food(changed), on: day, replacing: entry)
+                        dismiss()
+                    }
+                    .disabled((count ?? 0) <= 0)
+                }
             }
-            .wideAction()
-            .disabled((count ?? 0) <= 0)
-            Section { RemoveButton(entry: entry) }
         }
     }
 }

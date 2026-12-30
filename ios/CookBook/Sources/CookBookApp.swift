@@ -48,17 +48,30 @@ struct RootView: View {
 }
 
 private struct MainTabs: View {
-    private enum Choice { case today, plan, recipes, shop, progress }
+    private enum Choice { case today, plan, groceries, progress, add }
     @State private var choice = Choice.today
-    var body: some View {
-        TabView(selection: $choice) {
-            Tab("Today", systemImage: "sun.max", value: Choice.today) { TodayScreen() }
-            Tab("Plan", systemImage: "calendar", value: Choice.plan) { PlanScreen() }
-            Tab("Recipes", systemImage: "book", value: Choice.recipes) { LibraryScreen() }
-            Tab("Shop", systemImage: "cart", value: Choice.shop) { ShopScreen() }
-            Tab("Progress", systemImage: "chart.line.uptrend.xyaxis", value: Choice.progress) { ProgressScreen() }
-        }
-        // Widgets lead to Today, which opens the right step from there.
-        .onChange(of: Wayfinder.shared.place, initial: true) { _, place in if place != nil { choice = .today } }
+    /// The day Today shows. The + adds to it.
+    @State private var day = Day.today
+    @State private var isAdding = false
+
+    /// The + sits with the tabs but opens Add food over the page someone is on.
+    private var selection: Binding<Choice> {
+        Binding(get: { choice }, set: { new in if new == .add { isAdding = true } else { choice = new } })
     }
+    var body: some View {
+        TabView(selection: selection) {
+            Tab("Today", systemImage: "house", value: Choice.today) { TodayScreen(day: $day) }
+            Tab("Plan", systemImage: "calendar", value: Choice.plan) { PlanScreen() }
+            Tab("Groceries", systemImage: "cart", value: Choice.groceries) { GroceriesScreen() }
+            Tab("Progress", systemImage: "chart.bar", value: Choice.progress) { ProgressScreen() }
+            // The search place is a round button apart from the other tabs.
+            Tab(value: Choice.add, role: .search) { Color.paper } label: { Label { Text("Add food") } icon: { Image(uiImage: Self.plus) } }
+        }
+        .sheet(isPresented: $isAdding) { AddFoodScreen(day: choice == .today ? day : .today, meal: .at()) }
+        // Widgets lead to Today, which opens the right step from there.
+        .onChange(of: Wayfinder.shared.place, initial: true) { _, place in if place != nil { isAdding = false; choice = .today } }
+    }
+    /// Blue whichever tab is chosen.
+    private static let plus = UIImage(systemName: "plus.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 34, weight: .medium)
+        .applying(UIImage.SymbolConfiguration(paletteColors: [.white, .action])))?.withRenderingMode(.alwaysOriginal) ?? UIImage()
 }

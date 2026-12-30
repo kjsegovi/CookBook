@@ -38,11 +38,16 @@ jobs:
           cache: npm
       - run: npm ci
       - run: brew install --quiet xcodegen
-      - run: xcrun simctl help ui; xcrun simctl help io; xcrun simctl help | head -90
       - run: |
-          sh ios/test-screens.sh > screens.log 2>&1; code=$?; grep -E "error:|Test Case|TEST|Element subtree" screens.log; tail -n 400 screens.log; exit $code
+          sh ios/test-screens.sh > screens.log 2>&1; code=$?; grep -E "error:|Test Case|TEST|Element subtree" screens.log; exit $code
+      - if: always()
+        run: |
+          COOKBOOK_PICTURES=wide COOKBOOK_ONLY=test1Pictures COOKBOOK_SIMULATOR="platform=iOS Simulator,id=$(xcrun simctl list devices available | grep -m1 'iPad mini' | grep -oE '[0-9A-F-]{36}')" sh ios/test-screens.sh > wide.log 2>&1; grep -E "error:|Test Case" wide.log || tail -n 40 wide.log
       - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: screens
-          path: ios/build/screens
+          path: |
+            ios/build/screens
+            ios/build/wide
+            *.log

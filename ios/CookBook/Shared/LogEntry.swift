@@ -185,7 +185,7 @@ struct Goals: Codable, Equatable, Sendable {
     func calorieLeftText(after eaten: Double) -> String? {
         guard let goal = self[.calories] else { return nil }
         let most = max(caloriesAtMost ?? goal, goal)
-        if eaten >= most { return "Your bowl is full for today" }
+        if eaten >= most { return "You’ve reached today’s calories" }
         if eaten >= goal { return "You’re in your range" }
         return "About \(Nutrient.calories.text(goal - eaten))" + (most > goal ? " to \(Nutrient.calories.text(most - eaten))" : "") + " left"
     }

@@ -72,6 +72,13 @@ final class Diary {
     func save(_ details: LogEntry.Details, on day: Day, replacing old: LogEntry? = nil) {
         change { $0.save(LogEntry(id: old?.id ?? UUID(), day: day, details)) }
     }
+    /// Several at once, and what was saved, to take it back.
+    @discardableResult func add(_ all: [LogEntry.Details], on day: Day) -> [LogEntry] {
+        let entries = all.map { LogEntry(day: day, $0) }
+        change { log in for entry in entries { log.save(entry) } }
+        return entries
+    }
+    func remove(_ entries: [LogEntry]) { change { log in for entry in entries { log.remove(entry.id) } } }
     /// Takes in what was added or undone on a widget or the watch.
     func take(_ waiting: [Waiting]) {
         change { log in

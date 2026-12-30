@@ -5,9 +5,9 @@
    "color": {
     "color-space": "srgb",
     "components": {
-     "red": "0xD3",
-     "green": "0xA0",
-     "blue": "0x3C",
+     "red": "0xDF",
+     "green": "0xF0",
+     "blue": "0xFC",
      "alpha": "1.000"
     }
    }
@@ -23,9 +23,9 @@
    "color": {
     "color-space": "srgb",
     "components": {
-     "red": "0xD9",
-     "green": "0xAC",
-     "blue": "0x52",
+     "red": "0x14",
+     "green": "0x22",
+     "blue": "0x3F",
      "alpha": "1.000"
     }
    }
@@ -35,9 +35,9 @@
    "color": {
     "color-space": "srgb",
     "components": {
-     "red": "0xD9",
-     "green": "0xAC",
-     "blue": "0x52",
+     "red": "0x14",
+     "green": "0x22",
+     "blue": "0x3F",
      "alpha": "1.000"
     }
    }

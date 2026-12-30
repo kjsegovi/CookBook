@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The shared shopping list, by aisle.
-struct ShopScreen: View {
+struct GroceriesScreen: View {
     @Environment(Kitchen.self) private var kitchen
     /// Ticks on their way to the server.
     @State private var ticks: [String: Bool] = [:]
@@ -29,15 +29,19 @@ struct ShopScreen: View {
                 } footer: { Text("Looks at dinners for the next seven days, and leaves out what’s in your pantry.") }
                 if items.isEmpty { Text("Nothing to buy.").foregroundStyle(.muted) }
                 ForEach(groups.keys.sorted { ($0 == "Other" ? 1 : 0, $0) < ($1 == "Other" ? 1 : 0, $1) }, id: \.self) { group in
-                    Section(group) { ForEach(groups[group] ?? []) { item in row(item) } }
+                    Section {
+                        Text(group).font(.headline).accessibilityAddTraits(.isHeader).listRowSeparator(.hidden)
+                        ForEach(groups[group] ?? []) { item in row(item) }
+                    }
                 }
                 if !bought.isEmpty {
                     Button("Put ^[\(bought.count) bought item](inflect: true) in the pantry") { isPuttingAway = true }.wideAction().disabled(isBusy || !ticks.isEmpty)
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(.paper)
-            .navigationTitle("Shop")
+            .listSectionSpacing(12)
+            .onSky()
+            .navigationTitle("Groceries")
             .refreshable { await kitchen.refresh() }
             .confirmationDialog("Put these in the pantry?", isPresented: $isPuttingAway, titleVisibility: .visible) {
                 Button("Put in the pantry") {
