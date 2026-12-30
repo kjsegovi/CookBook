@@ -1,0 +1,46 @@
+name: Test the iPhone app
+
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['ios/**', '.github/workflows/iphone.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: iphone-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+  TZ: America/Phoenix
+
+jobs:
+  tests:
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install --quiet xcodegen
+      - run: xcrun simctl list devices available
+      - run: set -o pipefail; sh ios/test.sh 2>&1 | grep -E "error:|warning: .*swift|✘|Test run|Testing failed|TEST|passed after|Executed" || exit 1
+  screens:
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: brew install --quiet xcodegen
+      - run: xcrun simctl help ui; xcrun simctl help io; xcrun simctl help | head -90
+      - run: sh ios/test-screens.sh > screens.log 2>&1; code=$?; grep -E "error:|Test Case|TEST|Element subtree" screens.log; tail -n 400 screens.log; exit $code
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screens
+          path: ios/build/screens

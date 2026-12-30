@@ -144,6 +144,18 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: com.kjsegovi.cookbook.tests
+  # Walks through the running app with made-up data. See ios/test-screens.sh.
+  CookBookUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: CookBook
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.kjsegovi.cookbook.uitests
+        TEST_TARGET_NAME: CookBook
 schemes:
   CookBook:
     build:
@@ -157,3 +169,10 @@ schemes:
     test:
       config: Local
       targets: [CookBookTests]
+  CookBook Screens:
+    build:
+      targets: { CookBook: all, CookBookUITests: [test] }
+    run: { config: Local }
+    test:
+      config: Local
+      targets: [CookBookUITests]
