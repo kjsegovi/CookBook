@@ -18,18 +18,10 @@ env:
   TZ: America/Phoenix
 
 jobs:
-  tests:
+  # One job, because GitHub has few Macs with Xcode 27 to hand out.
+  iphone:
     runs-on: xcode-27
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-      - run: brew install --quiet xcodegen
-      - run: xcrun simctl list devices available
-      - run: |
-          set -o pipefail; sh ios/test.sh 2>&1 | grep -E "error:|warning: .*swift|✘|Test run|Testing failed|TEST|passed after|Executed" || exit 1
-  screens:
-    runs-on: xcode-27
-    timeout-minutes: 40
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -39,10 +31,22 @@ jobs:
       - run: npm ci
       - run: brew install --quiet xcodegen
       - run: |
-          sh ios/test-screens.sh > screens.log 2>&1; code=$?; grep -E "error:|Test Case|TEST|Element subtree" screens.log; exit $code
+          set -o pipefail; sh ios/test.sh 2>&1 | tee tests.log | grep --line-buffered -E "error:|✘|Test run|Testing failed|TEST|Executed"
+      - if: always()
+        timeout-minutes: 30
+        run: |
+          set -o pipefail; sh ios/test-screens.sh 2>&1 | tee screens.log | grep --line-buffered -E "error:|Test Case|TEST"
+      # The opened phone uses the wide layout, which an iPad shows too.
+      - if: always()
+        timeout-minutes: 15
+        run: |
+          xcrun simctl list devicetypes | grep iPad
+          pad=$(xcrun simctl create Wide "$(xcrun simctl list devicetypes | grep -m1 -oE 'com.apple.CoreSimulator.SimDeviceType.iPad-mini[A-Za-z0-9-]*')")
+          COOKBOOK_PICTURES=wide COOKBOOK_ONLY=test1Pictures COOKBOOK_SIMULATOR="platform=iOS Simulator,id=$pad" sh ios/test-screens.sh > wide.log 2>&1 || tail -n 30 wide.log
+          grep -E "error:|Test Case" wide.log
       - if: always()
         run: |
-          COOKBOOK_PICTURES=wide COOKBOOK_ONLY=test1Pictures COOKBOOK_SIMULATOR="platform=iOS Simulator,id=$(xcrun simctl list devices available | grep -m1 'iPad mini' | grep -oE '[0-9A-F-]{36}')" sh ios/test-screens.sh > wide.log 2>&1; grep -E "error:|Test Case" wide.log || tail -n 40 wide.log
+          for name in screens wide; do python3 ios/print-pictures.py ios/build/$name || true; done
       - if: always()
         uses: actions/upload-artifact@v4
         with:
