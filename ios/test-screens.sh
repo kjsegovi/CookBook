@@ -10,7 +10,7 @@ only=-skip-testing:CookBookUITests/ScreenTests/test5Dark # that one needs a dark
 [ -n "$COOKBOOK_ONLY" ] && only=-only-testing:CookBookUITests/ScreenTests/$COOKBOOK_ONLY
 rm -rf "ios/build/$name" "ios/build/$name.xcresult"
 cd ios/CookBook && xcodegen generate --quiet && xcodebuild test -project CookBook.xcodeproj -scheme "CookBook Screens" \
-  -destination "${COOKBOOK_SIMULATOR:-platform=iOS Simulator,name=iPhone Duo,OS=latest}" -derivedDataPath ../build/cookbook $only -resultBundlePath ../build/$name.xcresult
+  -destination "${COOKBOOK_SIMULATOR:-platform=iOS Simulator,name=iPhone Duo,OS=latest}" -derivedDataPath ../build/cookbook $only -test-iterations ${COOKBOOK_TIMES:-1} -resultBundlePath ../build/$name.xcresult
 result=$?
 xcrun xcresulttool export attachments --path ../build/$name.xcresult --output-path ../build/$name
 exit $result

@@ -33,6 +33,8 @@ jobs:
         include:
           - { name: screens, device: iPhone Duo, look: light }
           - { name: dark, device: iPhone Duo, look: dark, only: test5Dark }
+          # Again and again, to catch a stall that shows only now and then.
+          - { name: again, device: iPhone Duo, look: light, only: test2LogsAMealInOneVisit, times: 4 }
           # The opened phone uses the wide layout, which an iPad shows too.
           - { name: wide, device: iPad mini, look: light, only: test1Pictures }
     name: ${{ matrix.name }}
@@ -54,10 +56,21 @@ jobs:
           fi
           xcrun simctl boot $device; xcrun simctl bootstatus $device > /dev/null; xcrun simctl ui $device appearance ${{ matrix.look }}
           echo "COOKBOOK_SIMULATOR=platform=iOS Simulator,id=$device" >> $GITHUB_ENV
+      # What the app shows and does partway, in case the test itself gets stuck.
       - run: |
+          (for minutes in 14 6 6; do
+            sleep $((minutes * 60)); mkdir -p ios/build/stuck
+            xcrun simctl io booted screenshot ios/build/stuck/$minutes-$SECONDS.png
+            app=$(pgrep -f 'CookBook.app/CookBook' | head -1); [ -n "$app" ] && sample $app 3 -file ios/build/stuck/$SECONDS.txt
+          done > /dev/null 2>&1) &
           set -o pipefail; sh ios/test-screens.sh 2>&1 | grep --line-buffered -E "error:|Test Case|TEST|TREE|^ *t = .*(Tap|Swipe|Terminate|Open|Failed)"
+        timeout-minutes: 35
         env:
           COOKBOOK_PICTURES: ${{ matrix.name }}
           COOKBOOK_ONLY: ${{ matrix.only }}
+          COOKBOOK_TIMES: ${{ matrix.times || 1 }}
       - if: always()
-        run: python3 ios/print-pictures.py ios/build/${{ matrix.name }}
+        run: |
+          python3 ios/print-pictures.py ios/build/${{ matrix.name }} || true
+          python3 ios/print-pictures.py ios/build/stuck || true
+          for file in ios/build/stuck/*.txt; do head -n 120 "$file" || true; done
