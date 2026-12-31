@@ -36,7 +36,7 @@ jobs:
           # Again and again, to catch a stall that shows only now and then.
           - { name: again, device: iPhone Duo, look: light, only: test2LogsAMealInOneVisit, times: 4 }
           # The opened phone uses the wide layout, which an iPad shows too.
-          - { name: wide, device: iPad mini, look: light, only: test1Pictures }
+          - { name: wide, device: iPad mini, look: light, only: test6Wide }
     name: ${{ matrix.name }}
     runs-on: xcode-27
     timeout-minutes: 45

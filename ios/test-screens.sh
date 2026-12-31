@@ -6,7 +6,7 @@ trap 'kill $server' EXIT # ends the made-up server
 for try in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do sleep 2; curl -s -o /dev/null http://127.0.0.1:54321/ && break; done
 node tests/fixtures/seed-log.mjs || exit 1
 name=${COOKBOOK_PICTURES:-screens}
-only=-skip-testing:CookBookUITests/ScreenTests/test5Dark # that one needs a dark simulator
+only="-skip-testing:CookBookUITests/ScreenTests/test5Dark -skip-testing:CookBookUITests/ScreenTests/test6Wide" # these need another simulator
 [ -n "$COOKBOOK_ONLY" ] && only=-only-testing:CookBookUITests/ScreenTests/$COOKBOOK_ONLY
 rm -rf "ios/build/$name" "ios/build/$name.xcresult"
 cd ios/CookBook && xcodegen generate --quiet && xcodebuild test -project CookBook.xcodeproj -scheme "CookBook Screens" \

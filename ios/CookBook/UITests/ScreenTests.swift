@@ -53,8 +53,6 @@ import XCTest
     }
 
     func test1Pictures() {
-        // As wide as an opened iPhone Duo.
-        if UIDevice.current.userInterfaceIdiom == .pad { XCUIDevice.shared.orientation = .landscapeLeft }
         open()
         picture("01 Today")
         app.swipeUp(); picture("02 Today, further down")
@@ -126,5 +124,18 @@ import XCTest
         tap(button("Progress")); picture("53 Progress, dark")
         tap(button("Add food")); picture("54 Add food, dark")
         tap(button(startingWith: "Granola")); picture("55 Food details, dark")
+    }
+    /// Run by itself on an iPad, turned to be about as wide as an opened iPhone Duo.
+    func test6Wide() {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        open()
+        picture("70 Today and diary, wide")
+        tap(button("Log food for lunch")); picture("71 Add food, wide")
+        tap(button("Add Granola"))
+        tap(button(startingWith: "Granola")); picture("72 Food details, wide")
+        goBack()
+        tap(button("Done")); picture("73 Today with granola, wide")
+        for name in ["Plan", "Groceries", "Progress"] { tap(button(name)); picture("74 \(name), wide") }
+        tap(button("Add food")); picture("75 Add food from the tabs, wide")
     }
 }
