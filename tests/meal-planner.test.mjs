@@ -107,3 +107,23 @@ test('Claude hears about a week’s meals and tastes, and nothing about the pers
     await assert.rejects(findWeek(state, { slots: ['Breakfast', 'Dinner'], count: 2, goals: { calories: 2000, protein: 120, weight: 80 }, avoid: ['pork'], tastes: 'Thai, spicy', age: 40, shown: [{ url: 'https://example.com/a', title: 'Old pie' }] }, { key: 'k', fetch: answers([found('https://example.com/a'), { type: 'text', text: JSON.stringify({ ideas: [{ meal: 'dinner', ...idea('https://example.com/a') }, { meal: 'dinner', ...idea('https://made-up.example.com/x') }] }) }], seen) }), /no new recipes/);
     assert.deepEqual(JSON.parse(seen[0].messages[0].content), { meals: [{ meal: 'breakfast', caloriesPerServing: 500, proteinPerServing: 30 }, { meal: 'dinner', caloriesPerServing: 700, proteinPerServing: 40 }], howMany: 6, leaveOut: ['pork'], tastes: 'Thai, spicy', likes: ['Saved'], shown: ['Old pie'] });
 });
+test('saved recipes tell Claude what this home likes, and badly rated ones don’t', async () => {
+    const seen = [], state = kitchen(dish('Saved'), dish('Starred', 600, { favorite: true }), dish('Bad', 600, { rating: 1 }), dish('Good', 600, { rating: 4 }));
+    await assert.rejects(findWeek(state, { count: 1 }, { key: 'k', fetch: answers([{ type: 'text', text: '{"ideas":[]}' }], seen) }), /no new recipes/);
+    assert.deepEqual(JSON.parse(seen[0].messages[0].content).likes, ['Starred', 'Good', 'Saved']);
+});
+test('two links that lead to one recipe bring it once, and never one that is saved or was offered', async () => {
+    const real = globalThis.fetch, page = 'https://food.example.com/stew', link = 'https://food.example.com/?p=7';
+    const recipe = { '@type': 'Recipe', name: 'Stew', recipeIngredient: ['1 onion'], recipeInstructions: ['Cook.'] };
+    globalThis.fetch = async url => {
+        if (String(url).includes('dns-query')) return Response.json({ Answer: [{ type: 1, data: '93.184.216.34' }] });
+        if (String(url) === link) return new Response(null, { status: 301, headers: { location: page } });
+        return new Response(`<script type="application/ld+json">${JSON.stringify(recipe)}</script>`, { headers: { 'content-type': 'text/html' } });
+    };
+    try {
+        const ask = (urls, state = initialState(), shown = []) => findWeek(state, { count: 3, shown }, { key: 'k', fetch: answers([found(...urls), { type: 'text', text: JSON.stringify({ ideas: urls.map(url => ({ meal: 'dinner', ...idea(url) })) }) }]) });
+        assert.equal((await ask([page, link])).recipes.length, 1);
+        await assert.rejects(ask([link], kitchen(dish('Mine', 600, { sourceUrl: page }))), /no new recipes/);
+        await assert.rejects(ask([link], initialState(), [{ url: page, title: 'Stew' }]), /no new recipes/);
+    } finally { globalThis.fetch = real; }
+});
