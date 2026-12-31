@@ -17,10 +17,15 @@ import XCTest
         email.tap()
         email.typeText("qa@example.test")
         let password = app.secureTextFields["Password"]
-        password.tap()
-        password.typeText("local-qa-password\n")
+        // The first request of a simulator that has just started can take longer than the app waits. Like a person would, sign in again then.
+        for attempt in 1...3 {
+            password.tap()
+            password.typeText("local-qa-password\n")
+            if button("Goals and privacy").waitForExistence(timeout: 30) { break }
+            guard attempt < 3, app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'can’t be reached'")).firstMatch.exists else { return XCTFail("Can’t sign in") }
+            print("TEST the app couldn’t reach the server, signing in again")
+        }
         // iOS offers to save the password, sometimes only after a while.
-        XCTAssertTrue(button("Goals and privacy").waitForExistence(timeout: 20))
         let later = [XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Not Now"], app.buttons["Not Now"]]
         for _ in 0..<20 {
             if let shown = later.first(where: \.exists) { shown.tap(); break }
@@ -40,9 +45,10 @@ import XCTest
     private func tap(_ element: XCUIElement, _ name: String = "", above cover: XCUIElement? = nil) {
         _ = element.waitForExistence(timeout: 5)
         func isInView() -> Bool { element.exists && element.isHittable && (cover.map { !$0.exists || element.frame.midY < $0.frame.minY } ?? true) }
-        for _ in 0..<6 where !isInView() {
-            // Back up when it is above the page.
-            if element.exists, element.frame.midY < 60 { app.swipeDown(velocity: .slow) } else { app.swipeUp(velocity: .slow) }
+        for turn in 0..<12 {
+            if isInView() { break }
+            // Back up when it is above the page. A list leaves out rows that are far away, so then look below first and above after that.
+            if element.exists ? element.frame.midY < 60 : turn >= 4 { app.swipeDown(velocity: .slow) } else { app.swipeUp(velocity: .slow) }
         }
         if isInView() { return element.tap() }
         XCTFail("Can’t tap \(name.isEmpty ? element.description : name)")
