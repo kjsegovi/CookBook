@@ -27,10 +27,10 @@ struct LogRecipeScreen: View {
         .navigationTitle("Log my portion")
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Log") {
+                Button {
                     kitchen.diary.save(.food(logged), on: day)
                     done()
-                }
+                } label: { Text("Log").foregroundStyle(.white) }
                 .buttonStyle(.borderedProminent).tint(.action)
                 .disabled((servings ?? 0) <= 0)
             }

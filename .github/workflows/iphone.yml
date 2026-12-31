@@ -18,15 +18,26 @@ env:
   TZ: America/Phoenix
 
 jobs:
+  tests:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install --quiet xcodegen
+      - run: |
+          set -o pipefail; sh ios/test.sh 2>&1 | grep --line-buffered -E "error:|✘|Test run|Testing failed|TEST|Executed"
   pictures:
     strategy:
       fail-fast: false
+      # GitHub has few Macs with Xcode 27, and gives up on a part that waits 15 minutes for one.
+      max-parallel: 1
       matrix:
         include:
-          # Logs a meal three times over, to catch a stall that shows only now and then.
-          - { name: dark, device: iPhone Duo, look: dark, only: test5Dark test2LogsAMealInOneVisit, times: 3 }
           # The opened phone uses the wide layout, which an iPad shows too.
           - { name: wide, device: iPad mini, look: light, only: test6Wide }
+          - { name: screens, device: iPhone Duo, look: light }
+          # Logs a meal three times over, to catch a stall that shows only now and then.
+          - { name: dark, device: iPhone Duo, look: dark, only: test5Dark test2LogsAMealInOneVisit, times: 3 }
     name: ${{ matrix.name }}
     runs-on: xcode-27
     timeout-minutes: 45
@@ -39,7 +50,7 @@ jobs:
       - run: npm ci
       - run: brew install --quiet xcodegen
       - run: |
-          device=$(xcrun simctl list devices available | grep -m1 '${{ matrix.device }}' | grep -oE '[0-9A-F-]{36}' || true)
+          device=$(xcrun simctl list devices available | grep '${{ matrix.device }}' | tail -1 | grep -oE '[0-9A-F-]{36}' || true) # the newest iOS comes last
           if [ -z "$device" ]; then
             type=$(xcrun simctl list devicetypes | grep -m1 '${{ matrix.device }}' | grep -oE 'com.apple[A-Za-z0-9.-]*')
             device=$(xcrun simctl create Test "$type")

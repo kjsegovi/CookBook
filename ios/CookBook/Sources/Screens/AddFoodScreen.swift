@@ -61,7 +61,7 @@ struct AddFoodScreen: View {
             .onChange(of: text) { stopSearching() }
             .toolbar {
                 ToolbarItem(placement: .principal) { mealMenu }
-                ToolbarItem(placement: .confirmationAction) { Button("Done", systemImage: "checkmark") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Done", systemImage: "checkmark") { dismiss() }.tint(.action) }
             }
             .safeAreaInset(edge: .bottom) { if typed.isEmpty, !isSearching { dock } }
             .navigationDestination(item: $open) { destination in
