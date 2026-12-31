@@ -37,16 +37,19 @@ import XCTest
     private func button(_ name: String) -> XCUIElement { app.buttons[name].firstMatch }
     private func button(startingWith name: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch }
     /// Scrolls until something can be tapped, then taps it.
-    private func tap(_ element: XCUIElement, _ name: String = "") {
+    private func tap(_ element: XCUIElement, _ name: String = "", above cover: XCUIElement? = nil) {
         _ = element.waitForExistence(timeout: 5)
-        for _ in 0..<6 where !(element.exists && element.isHittable) {
+        func isInView() -> Bool { element.exists && element.isHittable && (cover.map { !$0.exists || element.frame.midY < $0.frame.minY } ?? true) }
+        for _ in 0..<6 where !isInView() {
             // Back up when it is above the page.
             if element.exists, element.frame.midY < 60 { app.swipeDown(velocity: .slow) } else { app.swipeUp(velocity: .slow) }
         }
-        if element.exists, element.isHittable { return element.tap() }
+        if isInView() { return element.tap() }
         XCTFail("Can’t tap \(name.isEmpty ? element.description : name)")
         for line in app.debugDescription.split(separator: "\n") where line.contains("Button,") { print("TREE \(line)") }
     }
+    /// Taps a row of Add food once it is above the buttons at the bottom. A row further down can lie past the edge of the sheet, where a tap closes it.
+    private func tapFood(_ element: XCUIElement) { tap(element, above: button("Log water")) }
     private func goBack() {
         let back = app.buttons.matching(NSPredicate(format: "identifier == 'BackButton' OR label == 'Back'")).firstMatch
         tap(back, "Back")
@@ -80,16 +83,16 @@ import XCTest
         tap(button("Done"))
         tap(button("Log lunch"))
         for food in ["Protein bar", "Blueberries", "Granola"] {
-            tap(button("Add \(food)"))
+            tapFood(button("Add \(food)"))
             XCTAssertTrue(button("Added \(food)").waitForExistence(timeout: 3), food)
         }
         picture("32 Three foods added")
-        tap(button(startingWith: "Granola")); picture("33 Food details")
+        tapFood(button(startingWith: "Granola")); picture("33 Food details")
         app.swipeUp(); picture("34 Food details, further down")
         goBack()
         // The check takes a food back.
         app.swipeDown(); app.swipeDown()
-        tap(button("Added Protein bar"))
+        tapFood(button("Added Protein bar"))
         XCTAssertTrue(button("Add Protein bar").waitForExistence(timeout: 3))
         tap(button("Done"))
         tap(button("View diary"))
@@ -123,7 +126,7 @@ import XCTest
         tap(button("Plan")); picture("52 Plan, dark")
         tap(button("Progress")); picture("53 Progress, dark")
         tap(button("Add food")); picture("54 Add food, dark")
-        tap(button(startingWith: "Granola")); picture("55 Food details, dark")
+        tapFood(button(startingWith: "Granola")); picture("55 Food details, dark")
     }
     /// Run by itself on an iPad, turned to be about as wide as an opened iPhone Duo.
     func test6Wide() {
@@ -131,8 +134,8 @@ import XCTest
         open()
         picture("70 Today and diary, wide")
         tap(button("Log food for lunch")); picture("71 Add food, wide")
-        tap(button("Add Granola"))
-        tap(button(startingWith: "Granola")); picture("72 Food details, wide")
+        tapFood(button("Add Granola"))
+        tapFood(button(startingWith: "Granola")); picture("72 Food details, wide")
         goBack()
         tap(button("Done")); picture("73 Today with granola, wide")
         for name in ["Plan", "Groceries", "Progress"] { tap(button(name)); picture("74 \(name), wide") }
