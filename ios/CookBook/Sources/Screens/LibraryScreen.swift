@@ -1,30 +1,32 @@
 import SwiftUI
 
 /// The recipe list and, beside it when there is room, the open recipe.
-struct LibraryScreen: View {
+struct RecipesScreen: View {
+    /// Opens a recipe on its own page, when there is no room beside the list.
+    let open: (String) -> Void
+    let cook: (CookingSession) -> Void
     @Environment(Kitchen.self) private var kitchen
+    @Environment(\.horizontalSizeClass) private var width
     @State private var search = RecipeSearch()
     @State private var selection: String?
-    /// Lives here, above the split view, so folding the phone can't end a cook or lose the step.
-    @State private var cooking: CookingSession?
 
     var body: some View {
-        NavigationSplitView {
-            RecipeList(search: $search, selection: $selection)
-        } detail: {
-            NavigationStack {
-                if let selection, let recipe = kitchen.library.byID[selection] {
-                    RecipeScreen(recipe: recipe, open: { self.selection = $0 }, cook: { cooking = CookingSession(recipe: recipe, servings: $0) })
-                        .id(selection)
-                } else if selection != nil {
-                    ContentUnavailableView("This recipe was deleted", systemImage: "book.closed")
-                } else {
-                    ContentUnavailableView("Choose a recipe", systemImage: "book")
+        if width == .regular {
+            HStack(spacing: 0) {
+                RecipeList(search: $search, selection: $selection).frame(width: 360)
+                Divider()
+                Group {
+                    if let selection, let recipe = kitchen.library.byID[selection] {
+                        RecipeScreen(recipe: recipe, open: { self.selection = $0 }, cook: { cook(CookingSession(recipe: recipe, servings: $0)) }).id(selection)
+                    } else { ContentUnavailableView("Choose a recipe", systemImage: "book") }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            .background(.paper)
+        } else {
+            RecipeList(search: $search, selection: $selection)
+                .onChange(of: selection) { _, id in if let id { selection = nil; open(id) } }
         }
-        .navigationSplitViewStyle(.balanced)
-        .fullScreenCover(item: $cooking) { CookingScreen(session: $0) }
     }
 }
 
@@ -32,7 +34,6 @@ private struct RecipeList: View {
     @Environment(Kitchen.self) private var kitchen
     @Binding var search: RecipeSearch
     @Binding var selection: String?
-    @State private var isAskingToSignOut = false
     @State private var isAdding = false
 
     var body: some View {
@@ -54,17 +55,16 @@ private struct RecipeList: View {
             }
         }
         .overlay { if results.isEmpty { emptyMessage } }
+        .scrollContentBackground(.hidden)
+        .background(.paper)
         .navigationTitle("Recipes")
-        .searchable(text: $search.text, prompt: "Recipe, ingredient or tag")
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $search.text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Recipe, ingredient or tag")
         .refreshable { await kitchen.refresh() }
         .toolbar {
             ToolbarItem(placement: .primaryAction) { FilterMenu(search: $search, categories: kitchen.library.categories) }
             ToolbarItem(placement: .primaryAction) { Button("New recipe", systemImage: "plus") { isAdding = true } }
-            ToolbarItem(placement: .secondaryAction) {
-                Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right") { isAskingToSignOut = true }
-            }
         }
-        .confirmsSignOut($isAskingToSignOut)
         .sheet(isPresented: $isAdding) { NewRecipeSheet { selection = $0.id; isAdding = false } }
     }
 

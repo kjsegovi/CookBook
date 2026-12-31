@@ -1,43 +1,6 @@
 import Charts
 import SwiftUI
 
-/// Two tiles on Today that open the Movement screen.
-struct MovementSection: View {
-    let day: Day
-    @Environment(Kitchen.self) private var kitchen
-
-    var body: some View {
-        let movement = kitchen.movement(on: day)
-        Section("Movement") {
-            NavigationLink { MovementScreen(day: day) } label: {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 24) { tiles(movement) }
-                    VStack(alignment: .leading, spacing: 12) { tiles(movement) }
-                }
-                .padding(.vertical, 4)
-            }
-        }
-    }
-    @ViewBuilder private func tiles(_ movement: DayMovement) -> some View {
-        MovementTile(symbol: "shoeprints.fill", value: movement.steps?.wholeText ?? "–", name: "steps", missing: kitchen.health.isOn(.steps) ? "No steps found" : "Steps aren’t connected")
-        MovementTile(symbol: "stopwatch", value: "\(movement.minutes.wholeText) min", name: "exercise", missing: nil)
-    }
-}
-private struct MovementTile: View {
-    let symbol: String, value: String, name: String, missing: String?
-    var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: symbol).foregroundStyle(.move).frame(width: 34, height: 34).background(.moveWash, in: .rect(cornerRadius: 10)).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(value).font(.headline).foregroundStyle(.move)
-                Text(name).font(.footnote).foregroundStyle(.muted)
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(value == "–" ? missing ?? name : "\(value) \(name)")
-    }
-}
-
 extension Double {
     var wholeText: String { formatted(.number.precision(.fractionLength(0))) }
 }
@@ -57,7 +20,7 @@ struct MovementScreen: View {
                 if let steps = movement.steps {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack(alignment: .firstTextBaseline) {
-                            Text(steps.wholeText).font(.heading(.largeTitle)).foregroundStyle(.move)
+                            Text(steps.wholeText).font(.heading(.largeTitle))
                             Text(day == .today ? "steps so far" : "steps").foregroundStyle(.muted)
                         }
                         .accessibilityElement(children: .combine)
@@ -89,13 +52,6 @@ struct MovementScreen: View {
                 }
                 Button("Add exercise", systemImage: "plus") { isAdding = true }
             }
-            Section {
-                Toggle("Count exercise toward food", isOn: Binding(get: { goals.countsExercise }, set: { on in
-                    var goals = goals
-                    goals.countsExercise = on
-                    kitchen.diary.save(goals)
-                }))
-            } footer: { Text(goals.countsExercise ? "The calories you burn are added to that day’s food goal." : "Off, so a workout doesn’t change your food goal.") }
         }
         .scrollContentBackground(.hidden)
         .background(.paper)
@@ -108,7 +64,7 @@ struct MovementScreen: View {
     private static func calories(_ calories: Double) -> String { "about \(calories.wholeText) calories" }
 }
 
-private struct ExerciseRow: View {
+struct ExerciseRow: View {
     let name: String, minutes: Double, details: [String?]
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
@@ -124,14 +80,14 @@ private struct ExerciseRow: View {
     }
 }
 
-private struct StepChart: View {
+struct StepChart: View {
     let steps: [Day: Double], last: Day, goal: Double?
     var body: some View {
         let days = (0..<7).reversed().map { last.adding(-$0) }
         Chart {
             ForEach(days) { day in
                 BarMark(x: .value("Day", day.date, unit: .day), y: .value("Steps", steps[day] ?? 0), width: .ratio(0.6))
-                    .foregroundStyle(day == last ? Color.move : Color.move.opacity(0.4)).cornerRadius(4)
+                    .foregroundStyle(day == last ? Color.carbs : Color.carbs.opacity(0.4)).cornerRadius(4)
             }
             if let goal {
                 RuleMark(y: .value("Goal", goal)).lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4])).foregroundStyle(Color.muted)
@@ -194,7 +150,7 @@ struct ExerciseSheet: View {
                             .padding(.horizontal, 8)
                             .frame(maxWidth: .infinity, minHeight: 68)
                             .foregroundStyle(choice == activity ? Color.white : .move)
-                            .background(choice == activity ? Color(red: 0.55, green: 0.247, blue: 0.369) : .moveWash, in: .rect(cornerRadius: 12))
+                            .background(choice == activity ? Color(red: 0.72, green: 0.345, blue: 0.06) : .moveWash, in: .rect(cornerRadius: 12))
                         }
                         .buttonStyle(.borderless)
                         .accessibilityAddTraits(choice == activity ? .isSelected : [])

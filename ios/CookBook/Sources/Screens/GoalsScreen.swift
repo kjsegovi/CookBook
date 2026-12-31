@@ -13,6 +13,7 @@ struct GoalsScreen: View {
     @State private var weight: Double?
     @State private var steps: Double?
     @State private var showsWeight = true
+    @State private var countsExercise = false
     @State private var isAskingToSignOut = false
     @State private var isAsking = false
     /// Goals edited on their own page. The fields here are put on top when saving.
@@ -38,6 +39,9 @@ struct GoalsScreen: View {
                     if showsWeight { NumberField("Weight", value: $weight, unit: units.weightName) }
                     Toggle("Show weight", isOn: $showsWeight)
                 } header: { Text("My goals") } footer: { Text("Every goal is optional, for each day. If you’re not sure what suits you, a doctor or dietitian can help you choose.") }
+                Section {
+                    Toggle("Add exercise to calories left", isOn: $countsExercise)
+                } footer: { Text(countsExercise ? "The calories you burn are added to that day’s calories." : "Off, so a workout doesn’t change the calories you have left.") }
                 Section {
                     Toggle("Remind me to drink water", isOn: $remindsWater)
                 } footer: { Text("A quiet note now and then between 10 and 7, only when you haven’t logged a drink for a while and your water goal isn’t met.") }
@@ -98,6 +102,7 @@ struct GoalsScreen: View {
         weight = goals.weightKilograms.map { (units.weight($0) * 10).rounded() / 10 }
         showsWeight = !goals.hidesWeight
         steps = goals.steps
+        countsExercise = goals.countsExercise
     }
     private func save() {
         var goals = kitchen.diary.log.goals.values
@@ -111,6 +116,7 @@ struct GoalsScreen: View {
         goals.weightKilograms = weight.map(units.kilograms)
         goals.hidesWeight = !showsWeight
         goals.steps = steps
+        goals.countsExercise = countsExercise
         kitchen.diary.save(goals)
         dismiss()
     }

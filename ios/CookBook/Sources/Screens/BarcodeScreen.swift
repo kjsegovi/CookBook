@@ -29,7 +29,7 @@ struct BarcodeScreen: View {
                 if let problem { Label(problem, systemImage: "exclamationmark.circle").font(.callout).foregroundStyle(.muted) }
                 HStack {
                     TextField("Number under the barcode", text: $typed).keyboardType(.numberPad).textFieldStyle(.roundedBorder)
-                    Button("Look up") { look(up: Barcode.number(typed)) }.buttonStyle(.borderedProminent).disabled(typed.isEmpty || looking != nil)
+                    Button("Look up") { look(up: Barcode.number(typed)) }.buttonStyle(.borderedProminent).tint(.action).disabled(typed.isEmpty || looking != nil)
                 }
             }
             .padding(20)

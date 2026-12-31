@@ -87,7 +87,7 @@ private struct CookingStep: View {
                 Button { session.step -= 1 } label: { Label("Back", systemImage: "chevron.left").frame(maxWidth: .infinity) }
                     .buttonStyle(.bordered).disabled(session.step == 0)
                 Button { session.step += 1 } label: { HStack { Text("Next"); Image(systemName: "chevron.right").accessibilityHidden(true) }.frame(maxWidth: .infinity) }
-                    .buttonStyle(.borderedProminent).disabled(session.step == last)
+                    .buttonStyle(.borderedProminent).tint(.action).disabled(session.step == last)
             }
             .controlSize(.extraLarge)
             .padding()

@@ -1,56 +1,61 @@
 import SwiftUI
 
-/// Meals for the next days, shared at home.
+/// Meals for the next days, new ideas, the meal planner and the recipes, shared at home.
 struct PlanScreen: View {
     @Environment(Kitchen.self) private var kitchen
-    @State private var path: [String] = []
+    @State private var path: [PlanPage] = []
+    /// Lives here, above the pages, so folding the phone can't end a cook or lose the step.
     @State private var cooking: CookingSession?
-    @State private var sheet: Sheet?
+    @State private var sheet: PlanSheet?
     @State private var problem: String?
-
-    private enum Sheet: Identifiable {
-        case quiz, choices, week, meal(MealSpot)
-        var id: String { switch self { case .quiz: "quiz"; case .choices: "choices"; case .week: "week"; case .meal(let spot): spot.id } }
-    }
+    @State private var ideas: [RecipeIdea] = []
 
     var body: some View {
-        let planner = kitchen.planner, slots = planner.saved.choices?.slots ?? ["Dinner"]
-        // Far enough to show a week that was planned early.
-        let last = kitchen.library.plan.map(\.date).max() ?? "", days = (0..<14).map { Day.today.adding($0) }.filter { $0 < Day.today.adding(7) || $0.text <= last }
+        let planner = kitchen.planner, meals = nextMeals, recipes = Array(kitchen.library.recipes.sorted { ($0.favorite ? 1 : 0, $0.createdAt) > ($1.favorite ? 1 : 0, $1.createdAt) }.prefix(4))
         NavigationStack(path: $path) {
-            List {
-                KitchenNotes(problem: problem ?? planner.problem)
-                if planner.saved.choices == nil {
-                    Section {
-                        Button("Plan my weeks", systemImage: "sparkles") { sheet = .quiz }
-                    } footer: { Text("A few questions set your goals. Then you get a set of meals each week, from your recipes, pantry and leftovers.") }
-                } else if kitchen.planner.proposal(in: kitchen.library) != nil { WeekReadySection { sheet = .week } }
-                else if planner.isPreparing || planner.isFinding { HStack { Spacer(); ProgressView("Choosing your meals…"); Spacer() }.listRowBackground(Color.clear) }
-                else {
-                    Section {
-                        Button("Suggest meals", systemImage: "sparkles", action: suggest)
-                    } footer: { Text("For the days still open. Nothing joins the plan until you say so.") }
-                }
-                ForEach(days) { day in
-                    Section(day == .today ? "Today" : day.title) {
-                        let meals = kitchen.library.plan.filter { $0.date == day.text }.sorted { Self.order($0.slot) < Self.order($1.slot) }
-                        ForEach(meals) { meal in row(meal, day) }
-                        ForEach(slots.filter { slot in !meals.contains { $0.slot == slot } }, id: \.self) { slot in
-                            Button("Add \(slot.lowercased())", systemImage: "plus") { sheet = .meal(MealSpot(day: day, slot: slot, place: .open)) }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    KitchenNotes(problem: problem ?? planner.problem)
+                    CardsTitle("This week", link: "View all") { path.append(.days) }
+                    if meals.isEmpty {
+                        Button { path.append(.days) } label: { Label("Nothing planned yet. Add a meal", systemImage: "plus").frame(maxWidth: .infinity, alignment: .leading) }.buttonStyle(.borderless).card()
+                    } else {
+                        shelf { ForEach(meals) { meal in mealCard(meal) } }
+                    }
+                    CardsTitle("New ideas for you", link: "Find more") { path.append(.find) }
+                    if ideas.isEmpty {
+                        Button { path.append(.find) } label: { Label("Look for recipes with Claude", systemImage: "sparkles").frame(maxWidth: .infinity, alignment: .leading) }.buttonStyle(.borderless).card()
+                    } else {
+                        shelf { ForEach(ideas.prefix(8)) { idea in ideaCard(idea) } }
+                    }
+                    planCard
+                    CardsTitle("My recipes", link: "View all") { path.append(.recipes) }
+                    VStack(spacing: 8) {
+                        ForEach(recipes) { recipe in
+                            Button { path.append(.recipe(recipe.id)) } label: {
+                                CardRow(title: recipe.title, detail: "\(recipe.nutrition?.calories.map { "\(Nutrient.calories.text($0)) cal" } ?? "Calories not worked out"), 1 serving")
+                            }
+                            .buttonStyle(.plain)
                         }
+                        if recipes.isEmpty { Button("Add your first recipe", systemImage: "plus") { sheet = .newRecipe }.buttonStyle(.borderless).card() }
                     }
                 }
+                .padding(.horizontal, 16).padding(.bottom, 16)
             }
-            .scrollContentBackground(.hidden)
-            .background(.paper)
+            .onSky()
             .navigationTitle("Plan")
-            .refreshable { await kitchen.refresh() }
-            .toolbar {
-                if planner.saved.choices != nil { ToolbarItem(placement: .primaryAction) { Button("How meals are planned", systemImage: "slider.horizontal.3") { sheet = .choices } } }
-            }
-            .navigationDestination(for: String.self) { id in
-                if let recipe = kitchen.library.byID[id] { RecipeScreen(recipe: recipe, open: { path.append($0) }, cook: { cooking = CookingSession(recipe: recipe, servings: $0) }) }
-                else { ContentUnavailableView("This recipe was deleted", systemImage: "book.closed") }
+            .refreshable { await kitchen.refresh(); await loadIdeas() }
+            .toolbar { ToolbarItem(placement: .primaryAction) { Button("New recipe", systemImage: "plus") { sheet = .newRecipe } } }
+            .navigationDestination(for: PlanPage.self) { page in
+                switch page {
+                case .days: PlanDays(sheet: $sheet, open: open)
+                case .recipes: RecipesScreen(open: open, cook: { cooking = $0 })
+                case .find: FindRecipesScreen(slot: planner.saved.choices?.slots.last ?? "Dinner", saved: show)
+                case .idea(let link): OpenLinkScreen(link: link, saved: show)
+                case .recipe(let id):
+                    if let recipe = kitchen.library.byID[id] { RecipeScreen(recipe: recipe, open: open, cook: { cooking = CookingSession(recipe: recipe, servings: $0) }) }
+                    else { ContentUnavailableView("This recipe was deleted", systemImage: "book.closed") }
+                }
             }
         }
         .fullScreenCover(item: $cooking) { CookingScreen(session: $0) }
@@ -60,11 +65,67 @@ struct PlanScreen: View {
             case .choices: PlanChoicesScreen()
             case .week: WeekScreen()
             case .meal(let spot): ChangeMealSheet(spot: spot)
+            case .newRecipe: NewRecipeSheet { recipe in self.sheet = nil; path.append(.recipe(recipe.id)) }
             }
         }
+        .task { if ideas.isEmpty { await loadIdeas() } }
     }
     static func order(_ slot: String) -> Int { ["Breakfast", "Lunch", "Dinner", "Snack"].firstIndex(of: slot) ?? 4 }
 
+    private func open(_ id: String) { path.append(.recipe(id)) }
+    /// A recipe that was just saved takes the place of the page it came from.
+    private func show(_ recipe: Recipe) { path = [.recipe(recipe.id)] }
+    private func loadIdeas() async { if let new = try? await kitchen.server.recommendations() { ideas = new } }
+    private var nextMeals: [PlannedMeal] {
+        let first = Day.today.text, last = Day.today.adding(6).text
+        return kitchen.library.plan.filter { $0.date >= first && $0.date <= last && !$0.done }.sorted { ($0.date, Self.order($0.slot)) < ($1.date, Self.order($1.slot)) }
+    }
+
+    private func shelf(@ViewBuilder _ cards: () -> some View) -> some View {
+        ScrollView(.horizontal) { HStack(alignment: .top, spacing: 10) { cards() }.fixedSize(horizontal: false, vertical: true) }
+            .scrollIndicators(.hidden).scrollClipDisabled()
+    }
+    private func mealCard(_ meal: PlannedMeal) -> some View {
+        let recipe = kitchen.library.byID[meal.recipeId], day = (0..<7).map { Day.today.adding($0) }.first { $0.text == meal.date } ?? .today
+        let when = day == .today ? (meal.slot == "Dinner" ? "Tonight" : "Today, \(meal.slot.lowercased())") : day.date.formatted(.dateTime.weekday(.wide)) + (meal.slot == "Dinner" ? "" : ", \(meal.slot.lowercased())")
+        return Button { open(meal.recipeId) } label: {
+            ShelfCard(tag: when, title: (recipe?.title ?? "A saved meal") + (meal.kind == "leftover" ? ", leftovers" : ""), detail: recipe?.nutrition?.calories.map { "\(Nutrient.calories.text($0)) cal" } ?? "", photo: .some(recipe?.images.first))
+        }
+        .buttonStyle(.plain)
+    }
+    private func ideaCard(_ idea: RecipeIdea) -> some View {
+        let facts = [idea.calories.map { "\(Nutrient.calories.text($0)) cal" }, idea.protein.map { "\(Nutrient.protein.text($0)) protein" }, idea.minutes.map(\.minutesText)].compactMap(\.self)
+        return Button { path.append(.idea(idea.url)) } label: { ShelfCard(tag: idea.from, title: idea.title, detail: facts.isEmpty ? idea.why : facts.joined(separator: ", "), photo: nil) }.buttonStyle(.plain)
+    }
+    @ViewBuilder private var planCard: some View {
+        let planner = kitchen.planner
+        VStack(spacing: 0) {
+            if planner.saved.choices == nil { planRow("A few questions, then a set of meals each week that fits your goals") { sheet = .quiz } }
+            else if let week = planner.proposal(in: kitchen.library) { planRow("Your set is ready: \(week.dinners.count) meals that fit your goals") { sheet = .week } }
+            else if planner.isPreparing || planner.isFinding { ProgressView("Choosing your meals…").frame(maxWidth: .infinity).padding(.vertical, 8) }
+            else { planRow("Suggest meals for the days still open") { suggest() } }
+            if planner.saved.choices != nil {
+                Divider().padding(.vertical, 10)
+                Button("How meals are planned", systemImage: "slider.horizontal.3") { sheet = .choices }.font(.subheadline.weight(.semibold)).buttonStyle(.borderless).frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+            }
+        }
+        .card().padding(.top, 8)
+    }
+    private func planRow(_ detail: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                Image(systemName: "calendar").font(.title3).foregroundStyle(.accent).frame(width: 44, height: 44).background(.wash, in: .rect(cornerRadius: 10)).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Meal planner").font(.headline)
+                    Text(detail).font(.footnote).foregroundStyle(.muted)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.subheadline.weight(.semibold)).accessibilityHidden(true)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain).accessibilityElement(children: .combine)
+    }
     private func suggest() {
         problem = nil
         Task {
@@ -73,10 +134,92 @@ struct PlanScreen: View {
             else if kitchen.planner.problem == nil { problem = "There’s nothing to suggest. Every meal may be planned already, or your recipes need a few more details." }
         }
     }
+}
+
+enum PlanPage: Hashable { case days, recipes, find, idea(String), recipe(String) }
+enum PlanSheet: Identifiable {
+    case quiz, choices, week, newRecipe, meal(MealSpot)
+    var id: String {
+        switch self {
+        case .quiz: "quiz"
+        case .choices: "choices"
+        case .week: "week"
+        case .newRecipe: "new"
+        case .meal(let spot): spot.id
+        }
+    }
+}
+
+/// A card on a shelf that scrolls sideways.
+private struct ShelfCard: View {
+    let tag: String, title: String, detail: String
+    /// Nil leaves the picture out. A missing reference shows the quiet placeholder.
+    let photo: String??
+    @ScaledMetric private var width = 200.0
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let photo { PhotoView(reference: photo).frame(height: 116) }
+            VStack(alignment: .leading, spacing: 7) {
+                Text(tag).font(.caption.weight(.semibold)).lineLimit(1).padding(.horizontal, 7).padding(.vertical, 4).background(.wash, in: .rect(cornerRadius: 5))
+                Text(title).font(.headline).multilineTextAlignment(.leading).lineLimit(4)
+                if !detail.isEmpty { Text(detail).font(.footnote).foregroundStyle(.muted).multilineTextAlignment(.leading).lineLimit(3) }
+            }
+            .padding(13)
+            Spacer(minLength: 0)
+        }
+        .frame(width: min(width, 320), alignment: .leading).frame(maxHeight: .infinity)
+        .background(.card).clipShape(.rect(cornerRadius: 16)).contentShape(.rect)
+        .accessibilityElement(children: .combine)
+    }
+}
+struct CardRow: View {
+    let title: String, detail: String
+    var body: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.body.weight(.medium))
+                Text(detail).font(.footnote).foregroundStyle(.muted)
+            }
+            Spacer(minLength: 8)
+            Image(systemName: "chevron.right").font(.subheadline.weight(.semibold)).accessibilityHidden(true)
+        }
+        .card(14).contentShape(.rect).accessibilityElement(children: .combine)
+    }
+}
+
+/// Every meal, day by day, to add, change or remove.
+private struct PlanDays: View {
+    @Binding var sheet: PlanSheet?
+    let open: (String) -> Void
+    @Environment(Kitchen.self) private var kitchen
+    @State private var problem: String?
+
+    var body: some View {
+        // Far enough to show a week that was planned early.
+        let slots = kitchen.planner.saved.choices?.slots ?? ["Dinner"], last = kitchen.library.plan.map(\.date).max() ?? ""
+        let days = (0..<14).map { Day.today.adding($0) }.filter { $0 < Day.today.adding(7) || $0.text <= last }
+        List {
+            KitchenNotes(problem: problem)
+            ForEach(days) { day in
+                Section(day == .today ? "Today" : day.title) {
+                    let meals = kitchen.library.plan.filter { $0.date == day.text }.sorted { PlanScreen.order($0.slot) < PlanScreen.order($1.slot) }
+                    ForEach(meals) { meal in row(meal, day) }
+                    ForEach(slots.filter { slot in !meals.contains { $0.slot == slot } }, id: \.self) { slot in
+                        Button("Add \(slot.lowercased())", systemImage: "plus") { sheet = .meal(MealSpot(day: day, slot: slot, place: .open)) }
+                    }
+                }
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(.paper)
+        .navigationTitle("This week")
+        .navigationBarTitleDisplayMode(.inline)
+        .refreshable { await kitchen.refresh() }
+    }
     private func row(_ meal: PlannedMeal, _ day: Day) -> some View {
         let recipe = kitchen.library.byID[meal.recipeId]
         return HStack {
-            Button { path.append(meal.recipeId) } label: {
+            Button { open(meal.recipeId) } label: {
                 DinnerRow(title: recipe?.title ?? "A saved meal", photo: recipe?.images.first,
                           detail: [meal.slot, meal.done ? "done" : meal.kind == "leftover" ? "leftovers" : "cook \(meal.cookServings.servingsText)", recipe?.nutrition?.calories.map { "\(Nutrient.calories.text($0)) calories a serving" }].compactMap(\.self).joined(separator: ", "))
             }
@@ -89,29 +232,6 @@ struct PlanScreen: View {
     }
 }
 
-/// Says a new set of meals is waiting. Empty when there is none.
-struct WeekReadySection: View {
-    let open: () -> Void
-    @Environment(Kitchen.self) private var kitchen
-    var body: some View {
-        if let week = kitchen.planner.proposal(in: kitchen.library), let first = week.dinners.map(\.date).min(), let last = week.dinners.map(\.date).max() {
-            Section {
-                Button(action: open) {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Your meals are ready").font(.heading(.title3))
-                            Text("^[\(week.dinners.count) meal](inflect: true), \(first == .today ? "today" : first.short) to \(last.short)").font(.footnote).foregroundStyle(.muted)
-                        }
-                        Spacer(minLength: 8)
-                        Text("Look").fontWeight(.semibold).foregroundStyle(.accent)
-                    }
-                    .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-}
 extension Day {
     /// "Mon, Jan 4".
     var short: String { date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()) }

@@ -150,6 +150,6 @@ private func done(_ revision: Int = 1, more: Bool = false) throws -> LogReply { 
         #expect(goals.calorieText == "1,900" && goals.calorieLeftText(after: 900) == "About 1,000 left")
         goals.caloriesAtMost = 2100
         #expect(goals.calorieText == "1,900 to 2,100" && goals.calorieLeftText(after: 900) == "About 1,000 to 1,200 left")
-        #expect(goals.calorieLeftText(after: 2000) == "You’re in your range" && goals.calorieLeftText(after: 2100) == "Your bowl is full for today")
+        #expect(goals.calorieLeftText(after: 2000) == "You’re in your range" && goals.calorieLeftText(after: 2100) == "You’ve reached today’s calories")
     }
 }

@@ -109,6 +109,6 @@ struct WeekPlanTests {
         #expect(goals.calorieLeftText(after: 1500, planned: 900) == "About 400 to 600 left. The planned dinner is a little more")
     }
     @Test func boughtFoodGoesWhereItKeeps() {
-        #expect(ShopScreen.place(for: "Dairy & eggs") == "Fridge" && ShopScreen.place(for: "Frozen") == "Freezer" && ShopScreen.place(for: "Grains") == "Pantry")
+        #expect(GroceriesScreen.place(for: "Dairy & eggs") == "Fridge" && GroceriesScreen.place(for: "Frozen") == "Freezer" && GroceriesScreen.place(for: "Grains") == "Pantry")
     }
 }

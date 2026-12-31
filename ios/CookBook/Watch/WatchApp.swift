@@ -71,6 +71,7 @@ struct WatchScreen: View {
         if let glance = day.glance {
             TabView {
                 water(glance)
+                calories(glance)
                 rest(glance)
             }
             .tabViewStyle(.verticalPage)
@@ -103,7 +104,7 @@ struct WatchScreen: View {
                 withAnimation { day.add(milliliters) }
                 WKInterfaceDevice.current().play(.success)
             } label: { Label(units.volumeText(milliliters), systemImage: "plus").font(.headline).frame(maxWidth: .infinity) }
-                .buttonStyle(.borderedProminent).tint(Color(red: 0.16, green: 0.4, blue: 0.55))
+                .buttonStyle(.borderedProminent).tint(Color(red: 0.18, green: 0.42, blue: 0.94))
                 .accessibilityLabel("Add \(units.volumeText(milliliters)) of water").accessibilityHint("Turn the crown to change the amount")
         }
         .padding(.horizontal, 6)
@@ -111,6 +112,20 @@ struct WatchScreen: View {
         .digitalCrownRotation($size, from: units.isUS ? 1 : 5, through: units.isUS ? 40 : 120, by: units.isUS ? 1 : 5, sensitivity: .low, isContinuous: false, isHapticFeedbackEnabled: true)
         .animation(.default, value: glance.water)
         .navigationTitle("Water")
+    }
+    private func calories(_ glance: Glance) -> some View {
+        let goal = glance.goals[.calories].map { max($0, glance.goals.caloriesAtMost ?? $0) }, left = goal.map { $0 - glance.calories }
+        return Ring(share: GoalBar.share(glance.calories, of: goal), width: 12)
+            .overlay {
+                VStack(spacing: 0) {
+                    Text(Nutrient.calories.text(left.map(abs) ?? glance.calories)).font(.heading(.title)).lineLimit(1).minimumScaleFactor(0.6)
+                    Text(left.map { $0 < 0 ? "cal over" : "cal left" } ?? "calories").font(.footnote).foregroundStyle(.secondary)
+                }
+                .padding(20)
+            }
+            .padding(4)
+            .accessibilityElement(children: .combine)
+            .navigationTitle("Calories")
     }
     private func rest(_ glance: Glance) -> some View {
         List {

@@ -26,7 +26,7 @@ struct RecipeScreen: View {
                     Button { isLogging = true } label: {
                         Label(recipe.nutrition?.calories.map { "Log my portion, \(Nutrient.calories.text($0)) calories a serving" } ?? "Log my portion", systemImage: "plus")
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.borderedProminent).tint(.action)
                 } else { Text("Not saved yet. It joins your cookbook when you use the plan.").font(.callout).foregroundStyle(.muted) }
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Ingredients").font(.heading(.title2))

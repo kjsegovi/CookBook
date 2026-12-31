@@ -251,11 +251,14 @@ struct FoodTests {
         #expect(nutrition.calories == 180 && nutrition.protein == nil && nutrition.estimated == true)
         #expect(nutrition.servingSize == "1 bowl" && nutrition.text == "From a book")
     }
-    @MainActor @Test func theBowlFillsToTheGoalAndNoFurther() {
-        let amounts = Amounts([.calories: 1050, .protein: 50, .carbs: 100, .fat: 20])
-        func level(_ amounts: Amounts, _ goal: Double?) -> Double { BowlView.layers(amounts, goal: goal).reduce(0) { $0 + $1.share } }
-        #expect(abs(level(amounts, 2100) - 0.5) < 0.0001)
-        #expect(abs(level(amounts, 500) - 1) < 0.0001)
-        #expect(BowlView.layers(Amounts(), goal: 2100).isEmpty)
+    @Test func barsAndRingsFillToTheGoalAndNoFurther() {
+        #expect(GoalBar.share(1050, of: 2100) == 0.5 && GoalBar.share(3000, of: 2100) == 1)
+        #expect(GoalBar.share(100, of: nil) == 0 && GoalBar.share(100, of: 0) == 0)
+        #expect(Ring.arcs([0.5, 0.25, 0.5]) == [0...0.5, 0.5...0.75, 0.75...1])
+    }
+    @Test func macroSharesComeFromTheirEnergy() {
+        let shares = Amounts([.calories: 400, .protein: 25, .carbs: 50, .fat: 0]).macroShares
+        #expect(abs((shares[.carbs] ?? 0) - 2.0 / 3) < 0.0001 && shares[.fat] == 0)
+        #expect(Amounts([.calories: 100]).macroShares.isEmpty)
     }
 }

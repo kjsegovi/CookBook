@@ -58,7 +58,7 @@ struct AmountSummary: View {
 
 struct MealPicker: View {
     @Binding var meal: Meal
-    var body: some View { Picker("Meal", selection: $meal) { ForEach(Meal.allCases) { Text($0.name).tag($0) } } }
+    var body: some View { Picker("Meal", selection: $meal) { ForEach(Meal.allCases) { Text($0.title).tag($0) } } }
 }
 
 /// Picks a day up to today.

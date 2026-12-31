@@ -13,31 +13,28 @@ struct LogRecipeScreen: View {
     private var logged: LoggedFood { current.logged(servings: servings ?? 0, meal: meal) }
 
     var body: some View {
-        Form {
+        let hasCalories = current.nutrition?.calories != nil
+        FoodDetails(name: current.title, brand: "Your recipe", amounts: logged.amounts, day: day) {
+            BoxedText(label: "Serving size", text: "1 of \(current.servings.servingsText)")
+            BoxedNumber("Number of servings", value: $servings)
+            BoxedMeal(meal: $meal)
+        } more: {
             Section {
-                Text(current.title).font(.heading(.title2)).accessibilityAddTraits(.isHeader)
-                if current.nutrition?.calories == nil {
-                    Text("This recipe has no calories yet.").foregroundStyle(.muted)
-                } else { AmountSummary(amounts: logged.amounts).padding(.vertical, 4) }
-                NavigationLink(current.nutrition?.calories == nil ? "Work out the calories" : "Check the calories") { EstimateScreen(recipe: current) }
-            } footer: {
-                if current.nutrition?.estimated == true { Text("Estimated from the ingredients, not from the original recipe.") }
-            }
-            Section {
-                NumberField("Servings", value: $servings)
-                MealPicker(meal: $meal)
-            } footer: { Text("The recipe makes \(current.servings.servingsText). Everyone logs their own portion.") }
-            Button(current.nutrition?.calories == nil ? "Add without calories" : "Add to \(meal.rawValue)") {
-                kitchen.diary.save(.food(logged), on: day)
-                done()
-            }
-            .wideAction()
-            .disabled((servings ?? 0) <= 0)
+                if !hasCalories { Text("This recipe has no calories yet.").foregroundStyle(.muted) }
+                NavigationLink(hasCalories ? "Check the calories" : "Work out the calories") { EstimateScreen(recipe: current) }
+            } footer: { Text((current.nutrition?.estimated == true ? "Estimated from the ingredients, not from the original recipe. " : "") + "Everyone logs their own portion.") }
         }
-        .scrollContentBackground(.hidden)
-        .background(.paper)
         .navigationTitle("Log my portion")
-        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button {
+                    kitchen.diary.save(.food(logged), on: day)
+                    done()
+                } label: { Text("Log").foregroundStyle(.white) }
+                .buttonStyle(.borderedProminent).tint(.action)
+                .disabled((servings ?? 0) <= 0)
+            }
+        }
     }
 }
 

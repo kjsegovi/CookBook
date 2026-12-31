@@ -42,7 +42,7 @@ struct GlanceProvider: TimelineProvider {
 }
 
 private extension View {
-    func onPaper() -> some View { containerBackground(for: .widget) { Color.paper } }
+    func onPaper() -> some View { containerBackground(for: .widget) { Color.card } }
 }
 private struct SignedOut: View { var body: some View { Text("Open HealthyTracking to sign in").font(.footnote).foregroundStyle(.secondary) } }
 
@@ -50,32 +50,53 @@ private struct SignedOut: View { var body: some View { Text("Open HealthyTrackin
 #if os(iOS)
 struct DayWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "Day", provider: GlanceProvider()) { DayView(glance: $0.glance).onPaper() }
-            .configurationDisplayName("Today’s bowl").description("Calories so far, and quick ways to add food.").supportedFamilies([.systemMedium])
+        StaticConfiguration(kind: "Day", provider: GlanceProvider()) { DayView(glance: $0.glance).containerBackground(for: .widget) { Color.card } }
+            .configurationDisplayName("Today").description("Calories left, and quick ways to add food.").supportedFamilies([.systemMedium])
     }
 }
 struct DayView: View {
     let glance: Glance?
     var body: some View {
         if let glance {
-            VStack(spacing: 10) {
+            let goal = glance.goals[.calories].map { max($0, glance.goals.caloriesAtMost ?? $0) }
+            VStack(spacing: 9) {
                 Link(destination: AppPlace.today.url) {
-                    HStack(spacing: 14) {
-                        BowlView(amounts: glance.amounts, goal: glance.goals[.calories]).frame(width: 84)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(Nutrient.calories.text(glance.calories)).font(.heading(.title)).foregroundStyle(.primary)
-                            Text(glance.goals.calorieText.map { "of \($0) calories" } ?? "calories").font(.footnote).foregroundStyle(.muted)
+                    VStack(spacing: 7) {
+                        HStack(alignment: .firstTextBaseline, spacing: 5) {
+                            if let goal {
+                                Text(Nutrient.calories.text(abs(goal - glance.calories))).font(.heading(.title2))
+                                Text(glance.calories > goal ? "cal over" : "cal left").font(.footnote).foregroundStyle(.muted)
+                                Spacer(minLength: 4)
+                                Text("\(Nutrient.calories.text(glance.calories)) / \(Nutrient.calories.text(goal))").font(.footnote).foregroundStyle(.muted)
+                            } else {
+                                Text(Nutrient.calories.text(glance.calories)).font(.heading(.title2))
+                                Text("calories").font(.footnote).foregroundStyle(.muted)
+                                Spacer(minLength: 0)
+                            }
                         }
-                        .lineLimit(1).minimumScaleFactor(0.7)
-                        Spacer(minLength: 0)
+                        GoalBar(share: GoalBar.share(glance.calories, of: goal), height: 6)
+                        HStack(spacing: 10) {
+                            ForEach(Nutrient.ringOrder) { nutrient in
+                                VStack(spacing: 3) {
+                                    HStack(spacing: 2) {
+                                        Text(nutrient.name).fontWeight(.semibold).foregroundStyle(nutrient.color)
+                                        Spacer(minLength: 0)
+                                        Text(nutrient.text(glance.amounts[nutrient] ?? 0)).foregroundStyle(.muted)
+                                    }
+                                    .font(.caption2)
+                                    GoalBar(share: GoalBar.share(glance.amounts[nutrient] ?? 0, of: glance.goals[nutrient]), tint: nutrient.color, height: 4)
+                                }
+                            }
+                        }
                     }
+                    .lineLimit(1).minimumScaleFactor(0.7).foregroundStyle(Color.primary)
                 }
                 .accessibilityElement(children: .combine)
                 HStack(spacing: 8) {
+                    shortcut("Search", "magnifyingglass", .search)
                     shortcut("Barcode", "barcode.viewfinder", .barcode)
                     shortcut("Photo", "camera", .photo)
-                    shortcut("Search", "magnifyingglass", .search)
-                    shortcut("Tonight", "fork.knife", .tonight)
+                    shortcut("Tonight", "frying.pan", .tonight)
                 }
             }
         } else { SignedOut() }
@@ -238,25 +259,29 @@ struct CalorieWidget: Widget {
     #endif
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "Calories", provider: GlanceProvider()) { CalorieView(glance: $0.glance) }
-            .configurationDisplayName("Calories").description("Calories so far today.").supportedFamilies(families)
+            .configurationDisplayName("Calories").description("Calories left today.").supportedFamilies(families)
     }
 }
 struct CalorieView: View {
     let glance: Glance?
     @Environment(\.widgetFamily) private var family
-    private var text: String { Nutrient.calories.text(glance?.calories ?? 0) }
-    private var share: Double { min((glance?.calories ?? 0) / (glance?.goals[.calories] ?? 2000), 1) }
+    private var goal: Double? { glance?.goals[.calories].map { max($0, glance?.goals.caloriesAtMost ?? $0) } }
+    private var isOver: Bool { goal.map { (glance?.calories ?? 0) > $0 } ?? false }
+    /// What is left, or what was eaten when there is no goal.
+    private var text: String { Nutrient.calories.text(goal.map { abs($0 - (glance?.calories ?? 0)) } ?? glance?.calories ?? 0) }
+    private var name: String { goal == nil ? "calories" : isOver ? "calories over" : "calories left" }
+    private var share: Double { min((glance?.calories ?? 0) / (goal ?? 2000), 1) }
     var body: some View {
         switch family {
-        case .accessoryInline: Label("\(text) calories", systemImage: "fork.knife")
+        case .accessoryInline: Label("\(text) \(name)", systemImage: "fork.knife")
         #if os(watchOS)
         case .accessoryCorner:
-            Image(systemName: "fork.knife").foregroundStyle(.grain).widgetLabel { ProgressView(value: share) { Text("Calories") } currentValueLabel: { Text(text) }.tint(.grain) }.containerBackground(for: .widget) {}
+            Image(systemName: "fork.knife").foregroundStyle(.accent).widgetLabel { ProgressView(value: share) { Text(name.capitalized) } currentValueLabel: { Text(text) }.tint(.accent) }.containerBackground(for: .widget) {}
         #endif
         default:
             Gauge(value: share) { Image(systemName: "fork.knife") } currentValueLabel: { Text(text) }
-                .gaugeStyle(.accessoryCircular).tint(.grain).containerBackground(for: .widget) {}
-                .accessibilityLabel("Calories").accessibilityValue(text)
+                .gaugeStyle(.accessoryCircular).tint(.accent).containerBackground(for: .widget) {}
+                .accessibilityLabel(name.capitalized).accessibilityValue(text)
         }
     }
 }

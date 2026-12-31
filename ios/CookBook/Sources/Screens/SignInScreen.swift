@@ -28,7 +28,7 @@ struct SignInScreen: View {
                 Button(action: signIn) {
                     Group { if isWorking { ProgressView() } else { Text("Sign in") } }.frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent).controlSize(.large)
+                .buttonStyle(.borderedProminent).tint(.action).controlSize(.large)
                 .disabled(isWorking || email.isEmpty || password.isEmpty)
                 Link("Forgot your password?", destination: Backend.website).font(.callout)
             }

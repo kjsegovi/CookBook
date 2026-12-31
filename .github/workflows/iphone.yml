@@ -1,0 +1,76 @@
+name: Test the iPhone app
+
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['ios/**', '.github/workflows/iphone.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: iphone-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+
+jobs:
+  tests:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install --quiet xcodegen
+      - run: |
+          set -o pipefail; sh ios/test.sh 2>&1 | grep --line-buffered -E "error:|✘|Test run|Testing failed|TEST|Executed"
+  pictures:
+    strategy:
+      fail-fast: false
+      # GitHub has few Macs with Xcode 27, and gives up on a part that waits 15 minutes for one.
+      max-parallel: 1
+      matrix:
+        include:
+          # The opened phone uses the wide layout, which an iPad shows too.
+          - { name: wide, device: iPad mini, look: light, only: test6Wide }
+          - { name: screens, device: iPhone Duo, look: light }
+          # Logs a meal three times over, to catch a stall that shows only now and then.
+          - { name: dark, device: iPhone Duo, look: dark, only: test5Dark test2LogsAMealInOneVisit, times: 3 }
+    name: ${{ matrix.name }}
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: brew install --quiet xcodegen
+      - run: |
+          device=$(xcrun simctl list devices available | grep '${{ matrix.device }}' | tail -1 | grep -oE '[0-9A-F-]{36}' || true) # the newest iOS comes last
+          if [ -z "$device" ]; then
+            type=$(xcrun simctl list devicetypes | grep -m1 '${{ matrix.device }}' | grep -oE 'com.apple[A-Za-z0-9.-]*')
+            device=$(xcrun simctl create Test "$type")
+          fi
+          xcrun simctl boot $device; xcrun simctl bootstatus $device > /dev/null; xcrun simctl ui $device appearance ${{ matrix.look }}
+          echo "COOKBOOK_SIMULATOR=platform=iOS Simulator,id=$device" >> $GITHUB_ENV
+      # What the app shows and does partway, in case the test itself gets stuck.
+      - run: |
+          (for minutes in 14 6 6; do
+            sleep $((minutes * 60)); mkdir -p ios/build/stuck
+            xcrun simctl io booted screenshot ios/build/stuck/$minutes-$SECONDS.png
+            app=$(pgrep -f 'CookBook.app/CookBook' | head -1); [ -n "$app" ] && sample $app 3 -file ios/build/stuck/$SECONDS.txt
+          done > /dev/null 2>&1) &
+          set -o pipefail; sh ios/test-screens.sh 2>&1 | grep --line-buffered -E "error:|Test Case|TEST|TREE|^ *t = .*(Tap|Swipe|Terminate|Open|Failed)"
+        timeout-minutes: 35
+        env:
+          COOKBOOK_PICTURES: ${{ matrix.name }}
+          COOKBOOK_ONLY: ${{ matrix.only }}
+          COOKBOOK_TIMES: ${{ matrix.times || 1 }}
+      - if: always()
+        run: |
+          python3 ios/print-pictures.py ios/build/${{ matrix.name }} || true
+          python3 ios/print-pictures.py ios/build/stuck || true
+          for file in ios/build/stuck/*.txt; do head -n 120 "$file" || true; done
