@@ -46,8 +46,12 @@ struct AppleHealth: HealthStore {
         guard let saved = try await find.result(for: store).first else { return WorkoutDetails() }
         let beats = try await beats(from: saved.startDate, to: saved.endDate), rate = HKUnit.count().unitDivided(by: .minute())
         let heart = saved.statistics(for: HKQuantityType(.heartRate)), elapsed = saved.endDate.timeIntervalSince(saved.startDate)
-        var details = WorkoutDetails(elapsedMinutes: elapsed / 60, averageHeartRate: heart?.averageQuantity()?.doubleValue(for: rate) ?? WorkoutDetails.average(beats),
-                                     maxHeartRate: heart?.maximumQuantity()?.doubleValue(for: rate) ?? beats.map(\.rate).max())
+        var details = WorkoutDetails(elapsedMinutes: elapsed / 60)
+        // A workout carries its own heart rate summary, even when heart rate wasn't allowed. Without beats to read, it stays out.
+        if !beats.isEmpty {
+            details.averageHeartRate = heart?.averageQuantity()?.doubleValue(for: rate) ?? WorkoutDetails.average(beats)
+            details.maxHeartRate = heart?.maximumQuantity()?.doubleValue(for: rate) ?? beats.map(\.rate).max()
+        }
         guard saved.workoutActivityType == .running, let total = workout.meters else { return details }
         let pieces = HKQuantitySeriesSampleQueryDescriptor(predicate: .quantitySample(type: HKQuantityType(.distanceWalkingRunning), predicate: HKQuery.predicateForObjects(from: saved)), options: .orderByQuantitySampleStartDate)
         var stretches: [WorkoutDetails.Stretch] = []
